@@ -17,8 +17,10 @@ Omagen moves through three explicit branches:
   `dev`, stable release tags, and the exact commit submitted to the Omarchy
   plugin marketplace.
 
-The only supported promotion path is `nightly → dev → main`. Never promote
-nightly directly to the stable branch.
+The supported promotion path is `nightly → dev → generated release/* → main`.
+The release workflow creates the release branch from the validated `dev` head
+and opens a reviewed pull request to `main`. Never promote `nightly` directly
+to the stable branch.
 
 See [the release process](development/release-process.md) for branch
 protection, candidate tags, exact-commit validation, and marketplace updates.

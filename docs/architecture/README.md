@@ -40,9 +40,20 @@ Before changing behavior, identify the owner and read its contract:
   products; see [product boundaries](product-boundaries.md) and the [BarSpec
   contract](contracts/bar-spec.md).
 
-When a document and the source disagree, source and `AGENTS.md` win. Repair
-the document in the same patch. Keep superseded ADRs when they explain why a
-legacy path must not be revived.
+## Document authority
+
+- An approved issue-linked specification defines the intended requirements
+  and acceptance criteria for its change.
+- The constitution defines non-negotiable engineering principles.
+- `AGENTS.md` defines repository workflow, safety, and validation procedures.
+- This architecture documentation describes current technical contracts.
+- Source code is evidence of current behavior; it does not override approved
+  requirements or constitutional principles.
+
+Surface conflicts among these sources in the specification and resolve them
+before implementation. Do not silently change approved requirements or current
+contracts. Repair outdated documentation when an approved change requires it.
+Keep superseded ADRs when they explain why a legacy path must not be revived.
 
 Omagen is a Quickshell plugin with a QML presentation layer and a bundled Go
 backend. Quickshell owns the visible plugin lifecycle; the backend owns the

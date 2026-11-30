@@ -11,9 +11,62 @@ Read `docs/development.md`, classify the task with
 `docs/agents/recipes/` and the architecture contract it names. Inspect the
 target and direct callers before expanding context. Run focused checks first,
 then the repository gate, and record unavailable live checks in the handoff.
-The branch lifecycle is `nightly` (experimental), `dev` (integration and
-release candidates), and `main` (stable product). Do not introduce historical
-branch, old-preview, or deleted-path assumptions into new docs or code.
+The branch lifecycle is `nightly` → `dev` → generated `release/*` → `main`;
+see `docs/development/release-process.md` for the exact promotion and
+provenance rules. Feature branches start from `origin/dev` and open pull
+requests to `dev`. Work-in-progress intended for a later main release starts
+from `origin/nightly` and opens a pull request to `nightly`; its issue records
+that it is main-bound WIP, why it is not ready for `dev`, and its completion or
+promotion criteria. It proceeds through the documented `nightly` → `dev` →
+generated `release/*` → `main` lifecycle; it MUST NOT bypass `dev` or the
+release process. Do not introduce historical branch, old-preview, or
+deleted-path assumptions into new docs or code.
+
+## Issue and specification workflow
+
+Every planned engineering change MUST have a GitHub issue before work begins.
+Acceptance criteria MUST be testable, and the issue or specification MUST state
+how they will be verified. When implementation starts, create one dedicated
+issue branch from the applicable baseline above and open its pull request
+against the paired target. Use `codex/issue-<number>-<short-slug>` unless the
+issue specifies another convention. Do not create inactive branches for
+backlog items.
+
+Follow this sequence: issue → branch → specification → clarification →
+technical plan → tasks → consistency analysis → explicit human approval →
+implementation → validation → pull request. Use the native Spec Kit Codex
+skills individually and keep artifacts under
+`specs/<three-digit-issue>-<short-name>/`. Run `$speckit-implement` only after
+explicit human approval of the completed specification package. If no material
+clarification is needed, record that outcome before planning. Scale the detail
+to the change's complexity and risk.
+
+The approved specification is the source of requirements. If implementation
+shows that a requirement must change, stop, update the specification, repeat
+the consistency review, and obtain human approval before continuing. Do not
+silently reinterpret or broaden approved scope. The constitution in
+`.specify/memory/constitution.md` defines non-negotiable principles; this file
+defines process and repository safety rules; `docs/architecture/` describes
+current technical contracts. Existing code is evidence of current behavior,
+not authorization to override an approved requirement. Surface conflicts
+between these sources in the specification and resolve them before
+implementation.
+
+**Definition of Ready**: the issue has problem evidence, scope, and acceptance
+criteria; the linked specification is testable; material clarifications are
+resolved; the plan and tasks include dependencies, a test design mapped to
+acceptance criteria, and relevant quality gates; any main-bound WIP route has
+its purpose and completion or promotion criteria recorded; consistency
+analysis has no unresolved critical finding; and a human has explicitly
+approved implementation.
+
+**Definition of Done**: implementation satisfies the approved specification;
+tasks are complete; bug fixes have regression tests and new or changed behavior
+has behavioral tests, unless the approved plan documents why automation is not
+feasible and specifies an alternative check; relevant repository gates pass
+(or unavailable live checks are recorded); documentation and package
+artifacts are current; issue, specification, branch, and PR are traceable; and
+required PR reviews and checks pass for the target branch.
 
 ## Global invariants
 
