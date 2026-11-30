@@ -1,0 +1,145 @@
+name: Engineering change
+description: Propose planned engineering work that requires issue and specification traceability
+title: "[Engineering]: "
+labels: ["needs-triage"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem statement
+      description: What problem or engineering need should this change address?
+      placeholder: Describe the current problem and who or what it affects.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Supporting evidence
+      description: Link files, behavior, reports, or other evidence that confirms the problem.
+    validations:
+      required: true
+  - type: dropdown
+    id: category
+    attributes:
+      label: Engineering category
+      options:
+        - Feature
+        - Bug fix
+        - Lifecycle and recovery
+        - Compatibility
+        - Documentation and quality
+        - Repository governance
+    validations:
+      required: true
+  - type: dropdown
+    id: work_route
+    attributes:
+      label: Branch and pull request route
+      description: Main-bound work-in-progress is only for work that is not ready for dev and has a stated completion or promotion path.
+      options:
+        - Feature branch from origin/dev; pull request to dev
+        - Main-bound work-in-progress from origin/nightly; pull request to nightly
+    validations:
+      required: true
+  - type: input
+    id: intended_main_release
+    attributes:
+      label: Intended main release
+      description: Required for main-bound work-in-progress; enter Not applicable for a feature to dev.
+      placeholder: Not applicable, or a release/version target
+    validations:
+      required: true
+  - type: textarea
+    id: why_not_dev
+    attributes:
+      label: Why is this not ready for dev?
+      description: Main-bound work-in-progress must explain why it is not ready for dev. For a feature to dev, enter Not applicable.
+      placeholder: Not applicable, or explain the reason this work must begin on nightly.
+    validations:
+      required: true
+  - type: textarea
+    id: completion_criteria
+    attributes:
+      label: Completion or promotion criteria
+      description: State how main-bound work-in-progress becomes ready to promote through dev and release/*. For a feature to dev, enter Not applicable.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope and exclusions
+      description: Define what is included and what must remain out of scope.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance_criteria
+    attributes:
+      label: Testable acceptance criteria
+      description: Describe observable outcomes that can be verified.
+      placeholder: |
+        - Given ..., when ..., then ...
+        - Given ..., when ..., then ...
+    validations:
+      required: true
+  - type: textarea
+    id: verification
+    attributes:
+      label: Verification approach
+      description: Name the tests or checks that will demonstrate each acceptance criterion. Note any live checks that may be unavailable.
+    validations:
+      required: true
+  - type: dropdown
+    id: priority
+    attributes:
+      label: Priority
+      options:
+        - P1 - Critical
+        - P2 - High
+        - P3 - Normal
+    validations:
+      required: true
+  - type: textarea
+    id: dependencies
+    attributes:
+      label: Dependencies
+      description: List blocking issues or decisions, or enter None.
+    validations:
+      required: true
+  - type: input
+    id: suggested_labels
+    attributes:
+      label: Suggested labels
+      description: Suggest existing repository labels. A maintainer applies labels during triage.
+      placeholder: e.g. enhancement, docs
+    validations:
+      required: false
+  - type: input
+    id: proposed_milestone
+    attributes:
+      label: Proposed milestone
+      description: Issue forms cannot assign a milestone. Suggest one for a maintainer to apply, or enter Unscheduled.
+      placeholder: e.g. Spec Kit adoption, or Unscheduled
+    validations:
+      required: true
+  - type: input
+    id: specification
+    attributes:
+      label: Specification path or URL
+      description: Add the issue-linked specification after it is created. Enter Pending until then.
+      placeholder: Pending — add specs/NNN-short-name/spec.md or its URL before approval
+    validations:
+      required: true
+  - type: markdown
+    attributes:
+      value: |
+        ### Definition of Ready
+
+        Review and check these items before approving implementation:
+
+        - [ ] Problem evidence, bounded scope, and testable acceptance criteria are recorded.
+        - [ ] The specification links to this issue and gives a verification approach for each acceptance criterion.
+        - [ ] Material clarifications are resolved, or the specification records that none were needed.
+        - [ ] The technical plan and tasks identify dependencies, test design, and applicable quality gates.
+        - [ ] Consistency analysis has no unresolved critical finding.
+        - [ ] Main-bound work-in-progress states why it is not ready for dev and its completion or promotion criteria.
+        - [ ] The responsible human engineer explicitly approves the completed specification package.
