@@ -18,6 +18,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from posixpath import relpath
 
+from release_version import validate_release_version
+
 
 POLICY_VERSION = "product-docs-projection-v1"
 SOURCE_README = Path("docs/product/README.md")
@@ -173,6 +175,7 @@ def main() -> int:
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--check-source", action="store_true")
     mode.add_argument("--check", action="store_true")
+    mode.add_argument("--check-release-version", action="store_true")
     mode.add_argument("--write", action="store_true")
     parser.add_argument("--source-sha")
     parser.add_argument("--release-version")
@@ -184,6 +187,11 @@ def main() -> int:
         rendered = render_readme(root)
         if args.check_source:
             print("Product documentation source: PASS")
+        elif args.check_release_version:
+            if not args.release_version:
+                raise ValueError("--check-release-version requires --release-version")
+            normalized = validate_release_version(root, args.release_version)
+            print(f"Package release version: PASS ({normalized})")
         elif args.check:
             actual = (root / ROOT_README).read_text(encoding="utf-8")
             if actual != rendered:
@@ -193,6 +201,8 @@ def main() -> int:
         else:
             if bool(args.source_sha) != bool(args.release_version):
                 raise ValueError("--source-sha and --release-version must be provided together")
+            if args.source_sha:
+                validate_release_version(root, args.release_version)
             (root / ROOT_README).write_text(rendered, encoding="utf-8")
             if args.source_sha:
                 write_provenance(root, args.source_sha, args.release_version)

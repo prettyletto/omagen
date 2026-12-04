@@ -49,8 +49,23 @@ def main() -> int:
         "promotion must retain exact-source validation",
     )
     require(
+        "default: v2.0.4" in workflow and "default: release/v2.0.4" in workflow,
+        "promotion defaults must match the forward package version",
+    )
+    require(
         re.search(r'git push origin "HEAD:\$RELEASE_BRANCH"', workflow) is not None,
         "promotion must retain the release branch push",
+    )
+    version_check_index = workflow.find("--check-release-version")
+    version_command_index = workflow.rfind("python3 scripts/promote-product-docs.py", 0, version_check_index)
+    branch_create_index = workflow.find('git switch -c "$RELEASE_BRANCH"')
+    push_index = workflow.find('git push origin "HEAD:$RELEASE_BRANCH"')
+    require(
+        version_command_index >= 0
+        and version_check_index > version_command_index
+        and branch_create_index >= 0
+        and version_check_index < branch_create_index < push_index,
+        "package release-version validation must finish before release-branch creation and push",
     )
     require(
         "continue-on-error:" not in workflow,

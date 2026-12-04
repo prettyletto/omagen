@@ -8,14 +8,14 @@ on:
         required: true
         type: string
       release_version:
-        description: Release version to promote, for example v2.0.0
+        description: Release version to promote, for example v2.0.4
         required: true
-        default: v2.0.0
+        default: v2.0.4
         type: string
       release_branch:
         description: New generated branch name
         required: true
-        default: release/v2.0.0
+        default: release/v2.0.4
         type: string
 
 permissions:
@@ -49,13 +49,20 @@ jobs:
           git checkout --detach "$SOURCE_SHA"
           python3 scripts/promote-product-docs.py --check-source
 
+      - name: Validate package release version
+        env:
+          RELEASE_VERSION: ${{ inputs.release_version }}
+        run: |
+          python3 scripts/promote-product-docs.py \
+            --check-release-version \
+            --release-version "$RELEASE_VERSION"
+
       - name: Create the release branch and materialize main docs
         env:
           SOURCE_SHA: ${{ inputs.source_sha }}
           RELEASE_VERSION: ${{ inputs.release_version }}
           RELEASE_BRANCH: ${{ inputs.release_branch }}
         run: |
-          printf '%s' "$RELEASE_VERSION" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.-]+)?$'
           printf '%s' "$RELEASE_BRANCH" | grep -Eq '^release/[A-Za-z0-9._/-]+$'
           git switch -c "$RELEASE_BRANCH"
           python3 scripts/promote-product-docs.py \
