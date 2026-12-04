@@ -7,8 +7,8 @@ import (
 )
 
 func TestLoadActiveDistinguishesMissingFromCorruptMarker(t *testing.T) {
-	// Cleanup preservation and orphan recovery are implemented and tested by
-	// linked issue #59; this test covers only the marker-load distinction.
+	// Orphan recovery behavior tracked by issue #59 is still pending; this test
+	// covers only the distinction between a missing and corrupt marker.
 	store := testStore(t)
 
 	if _, exists, err := store.LoadActive(); err != nil || exists {
