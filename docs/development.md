@@ -125,9 +125,20 @@ plugin directory, rescans the shell, and restarts the shell for development.
 Use it while the desktop is idle because the shell watches the installed QML
 files.
 
-To install a tester checkout without requiring Go, first clone and inspect the
-repository, then execute the branch bootstrap at an exact commit. The checked-
-in backend is used as-is:
+To install a tester checkout, first clone and inspect the repository, then
+execute the branch bootstrap at an exact commit. Before running the fetched
+installer, the bootstrap verifies both bundled backend executables against
+GitHub provenance tied to the repository, verification workflow, and exact
+commit. If that evidence is unavailable, it performs a byte-for-byte
+reproducible rebuild only when the exact Go toolchain pinned by the checkout is
+already installed; it does not download a toolchain or run candidate helper
+scripts during this check. If neither path verifies both executables, it stops.
+
+The bootstrap prints the selected commit and SHA-256 fingerprints for both
+files, then requires you to type `yes` in an interactive terminal. The hashes
+identify files but are not proof by themselves, and provenance does not
+guarantee that selected source code is safe. Review the exact commit before
+confirming:
 
 ~~~sh
 git clone https://github.com/prettyletto/omagen.git /tmp/omagen-review
@@ -139,10 +150,11 @@ OMAGEN_TEST_BRANCH=nightly OMAGEN_TEST_COMMIT=<full-40-character-commit-sha> \
 
 The bootstrap refuses to execute a mutable branch head. It initializes an
 empty checkout, fetches only the requested full commit, checks it out detached,
-and only then runs `dev-install.sh --skip-build`. `OMAGEN_TEST_COMMIT` is the
-source-of-truth selector and `OMAGEN_TEST_BRANCH` is retained only as an
-informational tester hint. This marketplace-scanned bootstrap intentionally
-fetches the Omagen repository itself; test a fork from a separate checkout.
+verifies both bundled executables, and waits for confirmation before it runs
+`dev-install.sh --skip-build`. `OMAGEN_TEST_COMMIT` is the source-of-truth
+selector and `OMAGEN_TEST_BRANCH` is retained only as an informational tester
+hint. This marketplace-scanned bootstrap intentionally fetches the Omagen
+repository itself; test a fork from a separate checkout.
 
 The regular `install.sh` still builds the backend by default. Pass
 `--skip-build` only when the checked-in binary is the intended artifact, as in

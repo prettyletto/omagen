@@ -62,6 +62,7 @@ section "CLI smoke tests"
 "$ROOT/bin/omagen-studio" --help >/dev/null
 "$ROOT/scripts/test-omagen-theme-set.sh" || fail "theme-set dispatch tests failed"
 "$ROOT/scripts/test-install-command.sh" || fail "installer command ownership tests failed"
+"$ROOT/scripts/test-install-branch.sh" || fail "branch installer provenance tests failed"
 "$ROOT/scripts/test-lazy-studio-contract.sh" || fail "lazy Studio lifecycle contract failed"
 
 section "Marketplace preflight"
@@ -155,6 +156,10 @@ required=(
     "bin/omagen"
     "bin/omagen-theme-set"
     "bin/omagen-studio"
+    "scripts/install-branch.sh"
+    "scripts/build-backend.sh"
+    "scripts/verify-bundled-backend.sh"
+    "scripts/test-install-branch.sh"
     "scripts/marketplace-preflight.py"
     "scripts/test-marketplace-preflight.py"
     "scripts/promote-product-docs.py"
