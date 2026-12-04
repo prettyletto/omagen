@@ -17,6 +17,12 @@ close Omagen-owned Demo state, recover interrupted Apply when present, restore
 and verify the recorded baseline, remove preview artifacts, and only then clear
 the session.
 
+Demo Close validates persisted state against the selected session directory
+before closing windows or restoring the workspace. It removes only the fixed
+`demo-scene` child through a verified session-rooted filesystem handle. If
+ownership changes or cleanup fails after desktop actions, the error reports
+completed stages and the Demo record remains available for recovery.
+
 Preview and Apply are single-flight desktop intents. While a native operation
 is running, the coordinator retains only the newest requested appearance. A
 deduplicated request completes through the same signal as a real preview, and a
