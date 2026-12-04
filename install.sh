@@ -138,6 +138,7 @@ mkdir -p "$DEST_DIR"
 
 for destination in \
     "$DEST_DIR/manifest.json" \
+    "$DEST_DIR/uninstall.sh" \
     "$DEST_DIR/Omagen.qml" \
     "$DEST_DIR/OmagenBarWidget.qml" \
     "$DEST_DIR/bin" \
@@ -149,6 +150,8 @@ for destination in \
 done
 
 cp "$SRC_DIR/manifest.json" "$DEST_DIR/manifest.json"
+cp "$SRC_DIR/uninstall.sh" "$DEST_DIR/uninstall.sh"
+chmod +x "$DEST_DIR/uninstall.sh"
 cp "$SRC_DIR/Omagen.qml" "$DEST_DIR/Omagen.qml"
 cp "$SRC_DIR/OmagenBarWidget.qml" "$DEST_DIR/OmagenBarWidget.qml"
 rm -f "$DEST_DIR/BarWidget.qml" "$DEST_DIR/Widget.qml"

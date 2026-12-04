@@ -92,12 +92,17 @@ sessions, see [recovery and rollback](recovery.md).
 ## Remove
 
 ```sh
-omarchy plugin remove pretty.omagen --yes
-omarchy plugin remove pretty.omagen.bar --yes
+"${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins/pretty.omagen/uninstall.sh"
 ```
 
-Permanent themes created by the user are not removed with the plugins. If an
-active session exists, use [recovery](recovery.md) before removing anything.
+The uninstaller recovers any active session before asking Omarchy to remove
+the overlay and separate full-bar packages. If recovery cannot be verified,
+it stops and leaves the backend and session state available. It removes
+Omagen-owned settings, state, cache, and marked runtime integrations, while
+preserving permanent themes and unrelated user resources. Omarchy manages its
+plugin references in `shell.json`. Do not use `omarchy plugin remove` first;
+that can delete the recovery backend before the session is restored. See
+[recovery](recovery.md) for details about restoring an active session.
 
 For exact-commit tester installation and developer checkout workflows, see the
 [developer installation guide](../development.md).
