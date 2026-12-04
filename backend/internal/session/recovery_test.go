@@ -5,6 +5,8 @@ import (
 	"os"
 	"sync"
 	"testing"
+
+	"github.com/prettyletto/omagen/backend/internal/barprofile"
 )
 
 func TestActiveSessionLifecycleAndRecovery(t *testing.T) {
@@ -105,3 +107,110 @@ func TestConcurrentBeginCreatesOneActiveSession(t *testing.T) {
 		t.Fatalf("successes=%d activeErrors=%d", successes, activeErrors)
 	}
 }
+
+func TestRecoverOrphanRestoresBaselineThenCleansAndDeletesOnlySelectedCandidate(t *testing.T) {
+	store := testStore(t)
+	selected := testRecord("orphan-selected")
+	unselected := testRecord("orphan-unselected")
+	for _, record := range []Record{selected, unselected} {
+		if err := store.Save(record); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fake := &fakeOmarchy{
+		theme:      "changed-theme",
+		background: BackgroundRef{Kind: "external", Path: "/tmp/changed.png"},
+	}
+	service := NewService(store, fake)
+	previewCalled := false
+	result, err := service.RecoverOrphan(selected.SessionID, func(sessionID string) error {
+		previewCalled = true
+		if sessionID != selected.SessionID {
+			t.Fatalf("preview cleanup session = %q, want %q", sessionID, selected.SessionID)
+		}
+		if fake.theme != selected.OriginalTheme || fake.background != selected.OriginalBackground {
+			t.Fatalf("preview cleanup ran before baseline verification: theme=%q background=%#v", fake.theme, fake.background)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.Recovered || result.SessionID != selected.SessionID || !previewCalled {
+		t.Fatalf("recovery=%#v previewCalled=%t", result, previewCalled)
+	}
+	if _, err := store.Load(selected.SessionID); err == nil {
+		t.Fatal("selected session record was not cleared after successful recovery")
+	}
+	if _, err := store.Load(unselected.SessionID); err != nil {
+		t.Fatalf("unselected candidate was removed: %v", err)
+	}
+	if _, exists, err := store.LoadActive(); err != nil || exists {
+		t.Fatalf("orphan recovery created an active marker: exists=%t err=%v", exists, err)
+	}
+}
+
+func TestRecoverOrphanFailureBoundariesRetainSessionRecord(t *testing.T) {
+	tests := []struct {
+		name         string
+		prepare      func(*fakeOmarchy)
+		previewErr   error
+		barDeleteErr error
+		wantPreview  bool
+	}{
+		{name: "theme restore", prepare: func(fake *fakeOmarchy) { fake.restoreThemeErr = errors.New("theme restore failed") }},
+		{name: "theme verification", prepare: func(fake *fakeOmarchy) { fake.keepThemeAfterRestore = true }},
+		{name: "background restore", prepare: func(fake *fakeOmarchy) { fake.restoreBackgroundErr = errors.New("background restore failed") }},
+		{name: "background verification", prepare: func(fake *fakeOmarchy) { fake.keepBackgroundAfterRestore = true }},
+		{name: "preview cleanup", previewErr: errors.New("preview cleanup failed"), wantPreview: true},
+		{name: "bar snapshot cleanup", barDeleteErr: errors.New("snapshot cleanup failed"), wantPreview: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			store := testStore(t)
+			record := testRecord("orphan-failure")
+			if tc.barDeleteErr != nil {
+				record.BarSnapshot = &barprofile.Snapshot{}
+			}
+			if err := store.Save(record); err != nil {
+				t.Fatal(err)
+			}
+			fake := &fakeOmarchy{theme: "changed", background: BackgroundRef{Kind: "external", Path: "/tmp/changed.png"}}
+			if tc.prepare != nil {
+				tc.prepare(fake)
+			}
+			barStore := &orphanRecoveryBarStore{deleteErr: tc.barDeleteErr}
+			service := NewService(store, fake, barStore)
+			previewCalled := false
+			if _, err := service.RecoverOrphan(record.SessionID, func(string) error {
+				previewCalled = true
+				return tc.previewErr
+			}); err == nil {
+				t.Fatal("expected orphan recovery failure")
+			}
+			if previewCalled != tc.wantPreview {
+				t.Fatalf("previewCalled=%t, want %t", previewCalled, tc.wantPreview)
+			}
+			if _, err := store.Load(record.SessionID); err != nil {
+				t.Fatalf("session record was removed after recovery failure: %v", err)
+			}
+			if _, exists, err := store.LoadActive(); err != nil || exists {
+				t.Fatalf("failed recovery created an active marker: exists=%t err=%v", exists, err)
+			}
+		})
+	}
+}
+
+type orphanRecoveryBarStore struct {
+	deleteErr error
+}
+
+func (s *orphanRecoveryBarStore) Capture(string) (barprofile.Snapshot, error) {
+	return barprofile.Snapshot{}, nil
+}
+func (s *orphanRecoveryBarStore) LoadSnapshot(string) (barprofile.Snapshot, error) {
+	return barprofile.Snapshot{}, nil
+}
+func (s *orphanRecoveryBarStore) Restore(barprofile.Snapshot) error              { return nil }
+func (s *orphanRecoveryBarStore) SaveSnapshot(string, barprofile.Snapshot) error { return nil }
+func (s *orphanRecoveryBarStore) DeleteSnapshot(string) error                    { return s.deleteErr }

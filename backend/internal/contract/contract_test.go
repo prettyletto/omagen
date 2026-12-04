@@ -262,14 +262,17 @@ func TestRecoveryAndCleanupContractsProtectOwnership(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cleanupResult.SessionDirsRemoved != 1 || cleanupResult.PreviewAliasesRemoved != 1 {
-		t.Fatalf("unexpected cleanup result: %#v", cleanupResult)
+	if !cleanupResult.RecoveryRequired || len(cleanupResult.OrphanCandidates) != 1 || cleanupResult.OrphanCandidates[0].SessionID != stale.SessionID {
+		t.Fatalf("cleanup did not expose the orphan for explicit recovery: %#v", cleanupResult)
 	}
-	if _, err := os.Stat(staleRoot); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("stale session remains after cleanup: err=%v", err)
+	if cleanupResult.SessionDirsRemoved != 0 || cleanupResult.PreviewAliasesRemoved != 0 || cleanupResult.TempDirsRemoved != 0 || cleanupResult.DemoDirsRemoved != 0 {
+		t.Fatalf("cleanup removed unresolved orphan resources: %#v", cleanupResult)
 	}
-	if _, err := os.Lstat(alias); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("stale preview alias remains after cleanup: err=%v", err)
+	if _, err := os.Stat(staleRoot); err != nil {
+		t.Fatalf("orphan session did not remain available for recovery: err=%v", err)
+	}
+	if _, err := os.Lstat(alias); err != nil {
+		t.Fatalf("orphan preview alias changed during cleanup: err=%v", err)
 	}
 }
 

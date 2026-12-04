@@ -34,6 +34,16 @@ func (s *Service) Run() (Result, error) {
 	}
 	if hasActive {
 		result.ActiveSession = active.SessionID
+	} else {
+		candidates, err := s.sessions.ListOrphanCandidates()
+		if err != nil {
+			return Result{}, fmt.Errorf("list orphan sessions: %w", err)
+		}
+		if len(candidates) > 0 {
+			result.RecoveryRequired = true
+			result.OrphanCandidates = candidates
+			return result, nil
+		}
 	}
 	s.cleanupPreviewAliases(active, hasActive, &result)
 	s.cleanupPermanentTemps(active, hasActive, &result)

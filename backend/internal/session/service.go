@@ -118,6 +118,13 @@ func (s *Service) Begin(styles ...any) (BeginResult, error) {
 			}
 			return BeginResult{}, ErrActiveSession
 		}
+		candidates, err := s.store.ListOrphanCandidates()
+		if err != nil {
+			return BeginResult{}, fmt.Errorf("check orphan sessions: %w", err)
+		}
+		if len(candidates) > 0 {
+			return BeginResult{}, ErrOrphanRecoveryRequired
+		}
 
 		theme, err := s.omarchy.CurrentTheme()
 		if err != nil {
@@ -232,16 +239,20 @@ func (s *Service) MarkThemeEdit(sessionID string, edit ThemeEdit, generationID s
 
 func (s *Service) Status() (StatusResult, error) {
 	return withMutationLock(s.store, func() (StatusResult, error) {
-		exists, err := s.store.ActiveSessionExists()
+		active, exists, err := s.store.LoadActive()
 		if err != nil {
-			return StatusResult{}, fmt.Errorf("check active session: %w", err)
+			return StatusResult{}, fmt.Errorf("load active session: %w", err)
 		}
 		if !exists {
-			return StatusResult{Active: false, Recoverable: false}, nil
-		}
-		active, _, err := s.store.LoadActive()
-		if err != nil {
-			return StatusResult{}, err
+			candidates, err := s.store.ListOrphanCandidates()
+			if err != nil {
+				return StatusResult{}, fmt.Errorf("list orphan sessions: %w", err)
+			}
+			return StatusResult{
+				Active: false, Recoverable: false,
+				RecoveryRequired: len(candidates) > 0,
+				OrphanCandidates: candidates,
+			}, nil
 		}
 		record, err := s.store.Load(active.SessionID)
 		if err != nil {
@@ -257,17 +268,23 @@ func (s *Service) Cancel(sessionID string) error {
 		if !validSessionID(sessionID) {
 			return fmt.Errorf("invalid session id")
 		}
-		exists, err := s.store.ActiveSessionExists()
+		active, exists, err := s.store.LoadActive()
 		if err != nil {
 			return err
 		}
 		if exists {
-			active, _, err := s.store.LoadActive()
+			if active.SessionID != sessionID {
+				return ErrSessionNotActive
+			}
+		} else {
+			candidates, err := s.store.ListOrphanCandidates()
 			if err != nil {
 				return err
 			}
-			if active.SessionID != sessionID {
-				return ErrSessionNotActive
+			for _, candidate := range candidates {
+				if candidate.SessionID == sessionID {
+					return fmt.Errorf("%w: use session recover %s", ErrOrphanRecoveryRequired, sessionID)
+				}
 			}
 		}
 		record, err := s.store.Load(sessionID)
@@ -318,6 +335,72 @@ func (s *Service) RecoverActive() (RecoverResult, error) {
 		}
 		return RecoverResult{Recovered: true, SessionID: active.SessionID}, nil
 	})
+}
+
+// RecoverOrphan serializes explicit recovery of an orphan session. The
+// cleanupPreview callback must use the preview owner for this exact session.
+func (s *Service) RecoverOrphan(sessionID string, cleanupPreview func(string) error) (RecoverResult, error) {
+	return withMutationLock(s.store, func() (RecoverResult, error) {
+		return s.RecoverOrphanLocked(sessionID, cleanupPreview)
+	})
+}
+
+// RecoverOrphanLocked expects the caller to hold MutationLockPath for the
+// complete owner sequence. It restores and verifies the recorded baseline,
+// cleans the selected preview through its owner, then removes the session.
+// The active marker is not recreated for this explicit-ID path.
+func (s *Service) RecoverOrphanLocked(sessionID string, cleanupPreview func(string) error) (RecoverResult, error) {
+	if !validSessionID(sessionID) {
+		return RecoverResult{}, fmt.Errorf("invalid orphan session id")
+	}
+	active, hasActive, err := s.store.LoadActive()
+	if err != nil {
+		return RecoverResult{}, err
+	}
+	if hasActive {
+		return RecoverResult{}, fmt.Errorf("%w: active marker identifies %s", ErrOrphanSessionNotFound, active.SessionID)
+	}
+	candidates, err := s.store.ListOrphanCandidates()
+	if err != nil {
+		return RecoverResult{}, fmt.Errorf("list orphan sessions: %w", err)
+	}
+	found := false
+	for _, candidate := range candidates {
+		if candidate.SessionID == sessionID {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return RecoverResult{}, fmt.Errorf("%w: %s", ErrOrphanSessionNotFound, sessionID)
+	}
+	record, err := s.store.Load(sessionID)
+	if err != nil {
+		return RecoverResult{}, fmt.Errorf("load orphan session: %w", err)
+	}
+	if record.ApplyPhase == ApplyPhasePrepared {
+		return RecoverResult{}, fmt.Errorf("prepared Apply must be resolved first: %w", ErrApplyInProgress)
+	}
+	if err := s.restoreAndVerify(record); err != nil {
+		return RecoverResult{}, err
+	}
+	if cleanupPreview != nil {
+		if err := cleanupPreview(sessionID); err != nil {
+			return RecoverResult{}, fmt.Errorf("cleanup preview: %w", err)
+		}
+	}
+	if s.bar != nil && record.BarSnapshot != nil {
+		if err := s.bar.DeleteSnapshot(sessionID); err != nil {
+			return RecoverResult{}, fmt.Errorf("remove bar snapshot: %w", err)
+		}
+	}
+	if err := s.store.Delete(sessionID); err != nil {
+		if saveErr := s.store.Save(record); saveErr != nil {
+			return RecoverResult{}, errors.Join(fmt.Errorf("remove orphan session: %w", err), fmt.Errorf("restore orphan session record: %w", saveErr))
+		}
+		return RecoverResult{}, fmt.Errorf("remove orphan session: %w", err)
+	}
+	return RecoverResult{Recovered: true, SessionID: sessionID}, nil
 }
 
 func (s *Service) restoreAndVerify(record Record) error {

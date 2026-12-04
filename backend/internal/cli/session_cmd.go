@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"strconv"
@@ -12,6 +13,7 @@ import (
 	"github.com/prettyletto/omagen/backend/internal/barprofile"
 	"github.com/prettyletto/omagen/backend/internal/cleanup"
 	"github.com/prettyletto/omagen/backend/internal/demo"
+	"github.com/prettyletto/omagen/backend/internal/fsutil"
 	"github.com/prettyletto/omagen/backend/internal/generation"
 	"github.com/prettyletto/omagen/backend/internal/lookfeel"
 	"github.com/prettyletto/omagen/backend/internal/preview"
@@ -300,6 +302,15 @@ func runSessionWithDependencies(args []string, service *session.Service, preview
 		if len(args) != 2 {
 			return fail(stderr, 2, "usage: omagen session cancel <session_id>")
 		}
+		status, statusErr := service.Status()
+		if statusErr != nil {
+			return fail(stderr, 1, "%v", statusErr)
+		}
+		for _, candidate := range status.OrphanCandidates {
+			if candidate.SessionID == args[1] {
+				return fail(stderr, 1, "%s: use session recover %s", session.ErrOrphanRecoveryRequired, args[1])
+			}
+		}
 		var cleanupErrors []error
 		if demoService != nil {
 			if _, closeErr := demoService.Close(args[1]); closeErr != nil {
@@ -338,12 +349,43 @@ func runSessionWithDependencies(args []string, service *session.Service, preview
 		return writeJSON(stdout, stderr, result)
 
 	case "recover":
+		if len(args) == 2 {
+			var closeDemo func(string) error
+			if demoService != nil {
+				closeDemo = func(sessionID string) error {
+					_, err := demoService.Close(sessionID)
+					return err
+				}
+			}
+			var resolveApply func(string) (bool, error)
+			if applyService != nil {
+				resolveApply = applyService.RecoverPendingOrphanLocked
+			}
+			var cleanupPreview func(string) error
+			if previewService != nil {
+				cleanupPreview = previewService.CleanupSessionLocked
+			}
+			result, err := runOrphanRecovery(
+				args[1], service.Store().MutationLockPath(), service.Store().ListOrphanCandidates,
+				closeDemo, resolveApply,
+				func(sessionID string) (session.RecoverResult, error) {
+					return service.RecoverOrphanLocked(sessionID, cleanupPreview)
+				},
+			)
+			if err != nil {
+				return fail(stderr, 1, "recover orphan session: %v", err)
+			}
+			return writeJSON(stdout, stderr, result)
+		}
 		if len(args) != 1 {
-			return fail(stderr, 2, "session recover takes no arguments")
+			return fail(stderr, 2, "usage: omagen session recover [<session_id>]")
 		}
 		status, statusErr := service.Status()
 		if statusErr != nil {
 			return fail(stderr, 1, "%v", statusErr)
+		}
+		if status.RecoveryRequired {
+			return fail(stderr, 1, "orphan sessions require an explicit session ID; use session recover <session_id>")
 		}
 		var cleanupErrors []error
 		if status.Active && demoService != nil {
@@ -381,6 +423,56 @@ func runSessionWithDependencies(args []string, service *session.Service, preview
 	default:
 		return fail(stderr, 2, "unknown session subcommand: %s", args[0])
 	}
+}
+
+func runOrphanRecovery(
+	sessionID string,
+	lockPath string,
+	listCandidates func() ([]session.OrphanCandidate, error),
+	closeDemo func(string) error,
+	resolveApply func(string) (bool, error),
+	recoverSession func(string) (session.RecoverResult, error),
+) (result session.RecoverResult, err error) {
+	lock, err := fsutil.AcquireFileLock(lockPath)
+	if err != nil {
+		return session.RecoverResult{}, fmt.Errorf("acquire session mutation lock: %w", err)
+	}
+	defer func() {
+		if closeErr := lock.Close(); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("release session mutation lock: %w", closeErr))
+		}
+	}()
+	if listCandidates == nil {
+		return session.RecoverResult{}, fmt.Errorf("list orphan sessions: candidate reader is unavailable")
+	}
+	candidates, err := listCandidates()
+	if err != nil {
+		return session.RecoverResult{}, fmt.Errorf("list orphan sessions: %w", err)
+	}
+	selected := false
+	for _, candidate := range candidates {
+		if candidate.SessionID == sessionID {
+			selected = true
+			break
+		}
+	}
+	if !selected {
+		return session.RecoverResult{}, fmt.Errorf("%w: %s", session.ErrOrphanSessionNotFound, sessionID)
+	}
+	if closeDemo != nil {
+		if err := closeDemo(sessionID); err != nil {
+			return session.RecoverResult{}, fmt.Errorf("close Demo: %w", err)
+		}
+	}
+	if resolveApply != nil {
+		if _, err := resolveApply(sessionID); err != nil {
+			return session.RecoverResult{}, fmt.Errorf("recover pending Apply: %w", err)
+		}
+	}
+	if recoverSession == nil {
+		return session.RecoverResult{}, fmt.Errorf("recover orphan session: session recovery owner is unavailable")
+	}
+	return recoverSession(sessionID)
 }
 
 func writeCleanupWarnings(stderr io.Writer, cleanupErrors []error) {
