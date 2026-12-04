@@ -69,11 +69,91 @@ recover_active_session() {
     return 0
 }
 
+session_root_has_entries() {
+    local session_root="$1"
+    [[ -e "$session_root" || -L "$session_root" ]] || return 1
+    if [[ -L "$session_root" || ! -d "$session_root" ]]; then
+        return 0
+    fi
+    [[ -n "$(find "$session_root" -mindepth 1 -maxdepth 1 -print -quit)" ]]
+}
+
+protect_markerless_session_data() {
+    local active_marker="$STATE_ROOT/active-session.json"
+    local session_root
+    path_exists "$active_marker" && return 0
+
+    for session_root in "$STATE_ROOT/sessions" "$CACHE_ROOT/sessions"; do
+        if session_root_has_entries "$session_root"; then
+            die "session data exists without an active marker or the session root is unsafe: $session_root; inspect session status and recover each candidate before uninstalling; no plugin or state was removed"
+        fi
+    done
+}
+
+verify_no_session_state_after_cleanup() {
+    local active_marker="$STATE_ROOT/active-session.json"
+    local session_root
+    if path_exists "$active_marker"; then
+        die "an active session appeared during uninstall; no plugin or state was removed"
+    fi
+
+    for session_root in "$STATE_ROOT/sessions" "$CACHE_ROOT/sessions"; do
+        if session_root_has_entries "$session_root"; then
+            die "session data appeared during uninstall or the session root is unsafe: $session_root; no plugin or state was removed"
+        fi
+    done
+}
+
+acquire_session_removal_lock() {
+    [[ -f "$RUNTIME_BIN" && ! -L "$RUNTIME_BIN" && -x "$RUNTIME_BIN" ]] || return 0
+    command -v flock >/dev/null 2>&1 || die "session mutation lock tool is unavailable; no plugin or state was removed"
+
+    local lock_path="$STATE_ROOT/session.lock"
+    [[ -f "$lock_path" && ! -L "$lock_path" ]] || die "session mutation lock is missing or unsafe; no plugin or state was removed"
+    exec {SESSION_LOCK_FD}<>"$lock_path" || die "could not open the session mutation lock; no plugin or state was removed"
+    flock -x "$SESSION_LOCK_FD" || die "could not acquire the session mutation lock; no plugin or state was removed"
+}
+
+release_session_removal_lock() {
+    if [[ -n "${SESSION_LOCK_FD:-}" ]]; then
+        exec {SESSION_LOCK_FD}>&-
+        SESSION_LOCK_FD=""
+    fi
+}
+
 cleanup_inactive_state() {
     [[ -f "$RUNTIME_BIN" && ! -L "$RUNTIME_BIN" && -x "$RUNTIME_BIN" ]] || return 0
 
     printf 'Cleaning inactive Omagen previews and sessions...\n'
-    "$RUNTIME_BIN" cleanup || die "Omagen cleanup failed; no plugin or state was removed"
+    local cleanup_result
+    cleanup_result="$("$RUNTIME_BIN" cleanup)" || die "Omagen cleanup failed; no plugin or state was removed"
+    if ! printf '%s\n' "$cleanup_result" | python3 -c '
+import json
+import sys
+
+try:
+    result = json.load(sys.stdin)
+except (TypeError, ValueError) as exc:
+    print(f"cleanup returned invalid JSON: {exc}", file=sys.stderr)
+    raise SystemExit(2)
+
+if not isinstance(result, dict) or result.get("ok") is not True:
+    print("cleanup returned no successful result", file=sys.stderr)
+    raise SystemExit(2)
+
+candidates = result.get("orphan_candidates", [])
+if candidates is None:
+    candidates = []
+active = result.get("active_session", "")
+if not isinstance(candidates, list) or not isinstance(active, str):
+    print("cleanup returned invalid session state fields", file=sys.stderr)
+    raise SystemExit(2)
+if result.get("recovery_required") or candidates or active:
+    print("cleanup reports an active or unresolved orphan session", file=sys.stderr)
+    raise SystemExit(1)
+'; then
+        die "cleanup could not confirm that session state is safe to remove; no plugin or state was removed"
+    fi
 }
 
 read_recorded_hook() {
@@ -130,7 +210,10 @@ remove_owned_theme_set_command() {
 
 printf 'Removing Omagen while preserving user themes and unrelated hooks...\n'
 recover_active_session
+protect_markerless_session_data
 cleanup_inactive_state
+acquire_session_removal_lock
+verify_no_session_state_after_cleanup
 
 recorded_hook="$(read_recorded_hook)"
 remove_owned_hook "$DEFAULT_HOOK"
@@ -149,14 +232,17 @@ if [[ -d "$SETTINGS_ROOT" ]] && [[ -z "$(find "$SETTINGS_ROOT" -mindepth 1 -maxd
     rmdir -- "$SETTINGS_ROOT"
 fi
 
-if path_exists "$STATE_ROOT"; then
-    rm -rf -- "$STATE_ROOT"
-    printf 'Removed Omagen state: %s\n' "$STATE_ROOT"
-fi
 if path_exists "$CACHE_ROOT"; then
+    verify_no_session_state_after_cleanup
     rm -rf -- "$CACHE_ROOT"
     printf 'Removed Omagen cache: %s\n' "$CACHE_ROOT"
 fi
+if path_exists "$STATE_ROOT"; then
+    verify_no_session_state_after_cleanup
+    rm -rf -- "$STATE_ROOT"
+    printf 'Removed Omagen state: %s\n' "$STATE_ROOT"
+fi
+release_session_removal_lock
 
 if command -v omarchy-shell >/dev/null 2>&1; then
     if omarchy-shell shell rescanPlugins >/dev/null 2>&1; then

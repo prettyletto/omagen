@@ -1,6 +1,7 @@
 package session
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -8,6 +9,105 @@ import (
 
 	"github.com/prettyletto/omagen/backend/internal/barprofile"
 )
+
+func TestStatusReportsOrphansAndBeginPreservesThem(t *testing.T) {
+	s := testStore(t)
+	first := testRecord("orphan-first")
+	second := testRecord("orphan-second")
+	for _, record := range []Record{first, second} {
+		if err := s.Save(record); err != nil {
+			t.Fatal(err)
+		}
+	}
+	service := NewService(s, &fakeOmarchy{theme: "theme", background: BackgroundRef{Kind: "theme", Path: "bg.png"}})
+
+	status, err := service.Status()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status.Active || status.Recoverable || !status.RecoveryRequired || len(status.OrphanCandidates) != 2 {
+		t.Fatalf("orphan status = %#v", status)
+	}
+	if status.OrphanCandidates[0].SessionID != first.SessionID || status.OrphanCandidates[1].SessionID != second.SessionID {
+		t.Fatalf("status candidates = %#v", status.OrphanCandidates)
+	}
+	if _, err := os.Stat(s.ActivePath()); !os.IsNotExist(err) {
+		t.Fatalf("status created an active marker: %v", err)
+	}
+
+	if _, err := service.Begin(); !errors.Is(err, ErrOrphanRecoveryRequired) {
+		t.Fatalf("Begin() error = %v, want ErrOrphanRecoveryRequired", err)
+	}
+	if _, err := os.Stat(s.ActivePath()); !os.IsNotExist(err) {
+		t.Fatalf("rejected Begin created an active marker: %v", err)
+	}
+	if _, err := s.Load(first.SessionID); err != nil {
+		t.Fatalf("first orphan removed by Begin: %v", err)
+	}
+	if _, err := s.Load(second.SessionID); err != nil {
+		t.Fatalf("second orphan removed by Begin: %v", err)
+	}
+}
+
+func TestStatusAndBeginFailClosedOnCorruptMarker(t *testing.T) {
+	s := testStore(t)
+	record := testRecord("orphan-corrupt-marker")
+	if err := s.Save(record); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(s.ActivePath(), []byte("{corrupt marker"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	markerBefore, err := os.ReadFile(s.ActivePath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	recordPath := filepath.Join(s.SessionDir(record.SessionID), "session.json")
+	recordBefore, err := os.ReadFile(recordPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := NewService(s, &fakeOmarchy{theme: "theme", background: BackgroundRef{Kind: "theme", Path: "bg.png"}})
+	if _, err := service.Status(); !errors.Is(err, ErrActiveSessionCorrupt) {
+		t.Fatalf("Status() error = %v, want ErrActiveSessionCorrupt", err)
+	}
+	if _, err := service.Begin(); !errors.Is(err, ErrActiveSessionCorrupt) {
+		t.Fatalf("Begin() error = %v, want ErrActiveSessionCorrupt", err)
+	}
+	markerAfter, err := os.ReadFile(s.ActivePath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	recordAfter, err := os.ReadFile(recordPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(markerAfter) != string(markerBefore) || string(recordAfter) != string(recordBefore) {
+		t.Fatal("status or Begin changed corrupt marker or session record")
+	}
+}
+
+func TestCancelCannotBypassExplicitOrphanRecovery(t *testing.T) {
+	s := testStore(t)
+	record := testRecord("orphan-cancel")
+	if err := s.Save(record); err != nil {
+		t.Fatal(err)
+	}
+	fake := &fakeOmarchy{theme: "changed", background: BackgroundRef{Kind: "external", Path: "/tmp/changed.png"}}
+	err := NewService(s, fake).Cancel(record.SessionID)
+	if !errors.Is(err, ErrOrphanRecoveryRequired) {
+		t.Fatalf("Cancel() error = %v, want ErrOrphanRecoveryRequired", err)
+	}
+	if fake.restoredTheme != "" || fake.restoredBackground.Path != "" {
+		t.Fatalf("Cancel restored baseline before explicit recovery: %#v", fake)
+	}
+	if _, err := s.Load(record.SessionID); err != nil {
+		t.Fatalf("Cancel removed orphan record: %v", err)
+	}
+	if _, exists, err := s.LoadActive(); err != nil || exists {
+		t.Fatalf("Cancel created active marker: exists=%t err=%v", exists, err)
+	}
+}
 
 type fakeOmarchy struct {
 	theme                                                          string
@@ -242,6 +342,9 @@ func TestServiceErrors(t *testing.T) {
 	}
 	record := testRecord("id")
 	if err := s.Save(record); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveActive(ActiveRecord{SessionID: record.SessionID, CreatedAt: record.CreatedAt}); err != nil {
 		t.Fatal(err)
 	}
 	if err := NewService(s, fake).Cancel("id"); err == nil || !contains(err.Error(), "restore theme") {

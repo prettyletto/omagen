@@ -5,5 +5,10 @@ target/
 __pycache__/
 *.pyc
 
+# Go build artifacts
+*.exe
+*.test
+*.out
+
 # Disposable host-side screenshots from the real Hyprland UI test helper
 .tmp/ui-tests/

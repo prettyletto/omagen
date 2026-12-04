@@ -499,6 +499,13 @@ func TestCloseRejectsSymlinkedSessionAndDemoPaths(t *testing.T) {
 
 func TestCloseStopsAndRetainsStateWhenDemoEntryChangesAfterDesktopActions(t *testing.T) {
 	f := newDemoCloseFixture(t)
+	if _, exists, err := f.store.LoadActive(); err != nil || exists {
+		t.Fatalf("test fixture must represent a missing-marker orphan: exists=%t err=%v", exists, err)
+	}
+	candidates, err := f.store.ListOrphanCandidates()
+	if err != nil || len(candidates) != 1 || candidates[0].SessionID != f.state.SessionID {
+		t.Fatalf("test fixture orphan candidates=%#v err=%v", candidates, err)
+	}
 	f.setWindow(t)
 	externalDir := filepath.Join(f.root, "external-demo")
 	if err := os.MkdirAll(externalDir, 0o755); err != nil {
@@ -511,7 +518,7 @@ func TestCloseStopsAndRetainsStateWhenDemoEntryChangesAfterDesktopActions(t *tes
 	t.Setenv("FAKE_SWAP_TARGET", f.demoDir)
 	t.Setenv("FAKE_SWAP_LINK", externalDir)
 
-	_, err := f.service.Close(f.state.SessionID)
+	_, err = f.service.Close(f.state.SessionID)
 	if err == nil {
 		t.Fatal("Close() succeeded after the Demo directory was replaced")
 	}

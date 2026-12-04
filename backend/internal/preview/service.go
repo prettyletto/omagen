@@ -647,6 +647,15 @@ func (s *Service) CleanupSession(sessionID string) (err error) {
 			err = errors.Join(err, closeErr)
 		}
 	}()
+	return s.CleanupSessionLocked(sessionID)
+}
+
+// CleanupSessionLocked runs preview cleanup when the caller already holds the
+// session mutation lock, allowing recovery to serialize all owner stages.
+func (s *Service) CleanupSessionLocked(sessionID string) error {
+	if err := validateComponent("session id", sessionID); err != nil {
+		return err
+	}
 	return s.cleanupSessionLocked(sessionID)
 }
 

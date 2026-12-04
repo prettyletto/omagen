@@ -782,13 +782,25 @@ type ActiveRecord struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
+// OrphanCandidate is a read-only view of a valid session record discovered
+// while the active-session marker is absent. Its order is for display only;
+// callers must explicitly select SessionID before recovery.
+type OrphanCandidate struct {
+	SessionID  string    `json:"session_id"`
+	CreatedAt  time.Time `json:"created_at"`
+	Workflow   string    `json:"workflow"`
+	ApplyPhase string    `json:"apply_phase"`
+}
+
 type StatusResult struct {
-	Active             bool           `json:"active"`
-	SessionID          string         `json:"session_id,omitempty"`
-	Recoverable        bool           `json:"recoverable"`
-	CreatedAt          time.Time      `json:"created_at,omitempty"`
-	OriginalTheme      string         `json:"original_theme,omitempty"`
-	OriginalBackground *BackgroundRef `json:"original_background,omitempty"`
+	Active             bool              `json:"active"`
+	SessionID          string            `json:"session_id,omitempty"`
+	Recoverable        bool              `json:"recoverable"`
+	CreatedAt          time.Time         `json:"created_at,omitempty"`
+	OriginalTheme      string            `json:"original_theme,omitempty"`
+	OriginalBackground *BackgroundRef    `json:"original_background,omitempty"`
+	RecoveryRequired   bool              `json:"recovery_required,omitempty"`
+	OrphanCandidates   []OrphanCandidate `json:"orphan_candidates,omitempty"`
 }
 
 type RecoverResult struct {
