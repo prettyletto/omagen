@@ -1,8 +1,11 @@
 # Repository health and architecture notes
 
-This document records the behavior-preserving repository health audit completed
-on 2026-08-31. It is a developer reference for deciding what is safe to clean
-up, what needs deeper design work, and which contracts must not move casually.
+This document preserves the behavior-preserving repository health audit
+completed on 2026-08-31 and its evidence refresh from 2026-12-04. Current
+snapshot statements below are limited to `origin/dev` commit
+`6fba1a54d8cbec0b8cc1a1322ccc7eb84c923936`; they are not guarantees about later
+commits. It is a developer reference for deciding what is safe to clean up,
+what needs deeper design work, and which contracts must not move casually.
 
 The audit itself was read-only. The checkout already contained unrelated edits
 before the audit began; those edits were not reviewed as if they were audit
@@ -11,33 +14,34 @@ changes and were not modified. The behavior-neutral cleanup described in
 
 ## Executive summary
 
-The repository has a strong documented ownership model and a healthy Go test,
-vet, architecture-routing, and documentation-link baseline. The first cleanup
-pass also removed several unreachable QML editor/preview modules and one
-unreferenced developer helper without changing the product contracts.
+The 2026-08-31 cleanup candidates remain applied on the selected `dev` snapshot.
+The QML CI and plan-index claims have changed since the original audit: CI now
+runs QML behavior tests, and both documentation indexes now say that no active
+plans are listed. The installed updater and package layout are separate from
+those checks.
 
-The audit's highest-confidence maintenance candidates were small and
-behavior-neutral, and they have now been applied:
+| Prior finding | Status | Current evidence |
+| --- | --- | --- |
+| Unused CLI helpers, tracked bytecode, and QML tests in installed payload | Resolved | Current source no longer contains the helpers or tracked bytecode; `install.sh` and its package test exclude `qml/tests/`. |
+| QML behavior tests absent from hosted CI | Resolved | `quality.yml` runs the 11 files in `qml/tests/` on pushes and pull requests to `dev` and `main`. |
+| Documentation indexes disagree about active plans | Resolved | `docs/README.md` and `docs/plans/README.md` both say no active plans are listed. |
+| Preview detached-work timing observation | Resolved as a test-only timing adjustment; historical | Commit `0922370` widened a timing assertion. It changed a test, not product behavior, and does not prove a Preview defect. |
+| Demo cleanup ownership | Resolved in selected source; tracker remains open | Commit `bed2993` and approved spec [#046](../../specs/046-demo-close-ownership/spec.md) add safe path ownership checks; GitHub [issue #46](https://github.com/prettyletto/omagen/issues/46) remains open. |
+| Missing active-session marker | Remaining safety behavior | Approved policy [#047](../../specs/047-recovery-marker-policy/spec.md) and [ADR-0007](../adr/0007-missing-active-session-marker-policy.md) define the policy; open [issue #59](https://github.com/prettyletto/omagen/issues/59) owns implementation. Current cleanup still removes orphan session records when no active marker exists. |
+| GLSL/QSB artifact provenance | Remaining compiler-provenance gap | Source and QSB hashes are checked by `scripts/verify-shader-provenance.py`; the QSB compiler version and rebuild recipe are still not recorded. |
+| Architecture refactor/test opportunities | Remaining or uncertain; exploratory | The sections below distinguish concrete evidence from ideas that need a separate issue and approved specification before implementation. |
 
-1. Remove or test-scope the unused `parseRetintOptions` helper.
-2. Remove or test-scope the unused `runSession` forwarding wrapper.
-3. Remove the tracked Python bytecode artifact and ignore future bytecode.
-4. Avoid copying `qml/tests/` into installed runtime plugin directories.
+The local `scripts/v1-check.sh` gate runs `qmllint` syntax checks when
+available; it does not run the QML behavior suite. Hosted `quality.yml` uses
+QtTest under Xvfb. At this snapshot the QML suite contains 11 files. The
+original audit's seven-file count and the issue's earlier 13-file count refer
+to other snapshots.
 
-The highest-leverage architecture opportunity is to deepen the shared candidate
-materialization seam used by Generation and Preview. The next most valuable
-opportunity is a CLI-local parser for the style/configuration grammar shared by
-`generate` and `session begin`. Both require characterization tests first;
-neither should be treated as a mechanical file split.
-
-There are also two findings that deserve explicit engineering follow-up because
-they touch safety or lifecycle behavior:
-
-- a timing-sensitive Preview test around detached post-commit work;
-- Demo cleanup trusting a persisted directory path without proving that it is
-  inside the session-owned directory.
-
-Those findings are documented here, not fixed by this audit.
+The two plan-index files do not need edits in this refresh because they already
+agree. The original package-coverage percentages are historical and are not
+repeated as current measurements. The current architecture checker reports
+three size warnings; their exact values are recorded in the dated section
+below.
 
 ## Contracts to preserve
 
@@ -89,7 +93,8 @@ recipe and inspect the direct callers listed above.
 
 ## Applied behavior-neutral cleanup
 
-The following audit findings have now been applied in the current worktree:
+**Status: Resolved on the selected `dev` snapshot.** The following audit
+findings remain applied:
 
 - Removed the unused `parseRetintOptions` helper and its obsolete test-only
   coverage. The active `parseStudioOptions` path, including the `--apps` alias,
@@ -104,10 +109,14 @@ The following audit findings have now been applied in the current worktree:
   checked-in artifacts still satisfy the repository provenance contract.
 
 These changes remove maintenance noise without changing the active CLI wire
-contract or runtime QML behavior. The remaining sections describe findings and
-architecture work that still require separately scoped changes.
+contract or runtime QML behavior. The following sections distinguish remaining
+work from historical observations and exploratory design ideas.
 
-## Confirmed cleanup candidates from the audit
+## Confirmed cleanup candidates from the 2026-08-31 audit
+
+**Status: Resolved.** These items were confirmed by repository search and
+applied in the selected source snapshot. The details below are historical
+evidence for those changes, not new cleanup requests.
 
 These were confirmed by repository search, not guesses about code that merely
 looked old. They are retained here as the evidence behind the applied changes
@@ -147,28 +156,40 @@ input. The artifact was removed in the cleanup change, and `__pycache__/` and
 
 ### QML test payload in installed packages
 
-[`install.sh`](../../install.sh) recursively copies `qml/`, including the seven
-files under `qml/tests/`, into the installed plugin. The manifest exposes the
-two production entry points and does not require the test files at runtime.
+At the time of the original audit, [`install.sh`](../../install.sh) copied the
+seven files then under `qml/tests/` into the installed plugin. The current
+source snapshot contains 11 QML test files. The installer now removes
+`qml/tests/` from the installed payload, and
+[`scripts/test-install-command.sh`](../../scripts/test-install-command.sh)
+asserts that the directory is absent after installation. The tests remain in
+the source checkout for CI.
 
 This is packaging maintenance rather than dead source code: the tests remain in
-the source checkout and are now excluded from installation. A future
-package-content assertion would make this rule explicit in the validation gate.
+the source checkout and are excluded from installation. The installer test
+makes that package boundary explicit.
 
 ## Suspicious, but not proven dead
 
-Do not delete these from a static audit alone.
+Do not delete these from a static audit alone. The statuses below are current
+for the selected snapshot.
 
 ### GLSL sources beside compiled QSB files
+
+**Status: Remaining provenance gap.** Source/QSB pairs are now hash-locked and
+checked by the local gate, but the compiler version and reproducible build
+command are still not recorded.
 
 [`qml/components/glitch.frag`](../../qml/components/glitch.frag) and
 [`qml/components/glitch.vert`](../../qml/components/glitch.vert) are not loaded
 directly; runtime QML loads the paired `.qsb` files. The GLSL files may still be
-the intended source of truth. The missing compiler/version/provenance path is
-the problem. Keep the sources until the project explicitly chooses a different
-authority, and document or automate GLSL-to-QSB generation.
+the intended source of truth. Keep them as source; do not treat hashes as proof
+that they can be rebuilt without the matching Qt Shader Baker version. The
+checked pair list is in [`docs/shader-provenance.json`](../shader-provenance.json)
+and the verifier is [`scripts/verify-shader-provenance.py`](../../scripts/verify-shader-provenance.py).
 
 ### Test-only packages and bundled binaries
+
+**Status: Resolved as intentional package structure.**
 
 `internal/contract` and `internal/testenv` are test-only support packages. They
 remain in the source checkout because they protect service contracts and
@@ -186,6 +207,11 @@ its keep.
 
 ### Strong: deepen candidate materialization
 
+**Status: Remaining exploratory opportunity.** No shared candidate
+materialization module was identified on this snapshot. This is not a current
+behavior defect or approved refactor; open a separate issue/spec before making
+the change.
+
 Generation and Preview each materialize most of the same candidate files:
 
 - [`backend/internal/generation/job.go`](../../backend/internal/generation/job.go)
@@ -202,6 +228,10 @@ and one source of truth, not a new public bounded context.
 
 ### Worth exploring: deepen the CLI style grammar
 
+**Status: Remaining exploratory opportunity.** The two CLI adapters still
+parse overlapping style inputs. Preserve current argv, precedence, errors, and
+exit codes unless a separate approved specification changes them.
+
 [`generation_cmd.go`](../../backend/internal/cli/generation_cmd.go) and
 [`session_cmd.go`](../../backend/internal/cli/session_cmd.go) parse overlapping
 Shell, Desktop, Bar, animation, Look & Feel, terminal, profile, spec, override,
@@ -215,6 +245,10 @@ invocation at the outer CLI seam. Do not move argv grammar into `session` or
 
 ### Worth exploring later: separate style policy from durable session state
 
+**Status: Uncertain design opportunity.** The model still holds style
+documents, but no concrete second adapter or consumer currently justifies an
+extraction.
+
 `session` correctly owns durable identity, baseline, Apply phase, and recovery,
 but its model also owns many Shell, Desktop, Animation, Look & Feel, Bar, and
 terminal style definitions. This is a coupling leak, not a reason to weaken
@@ -222,6 +256,10 @@ ADR-0001. Consider an internal style module only when there is a concrete second
 adapter or consumer and characterization tests protect persisted records.
 
 ### Worth exploring: QML state ownership and controller tests
+
+**Status: Remaining testing opportunity with partial CI coverage.** Hosted CI
+runs 11 QML test files, including Apply, Demo, and Preview controller tests.
+That suite does not prove every complete frontend-to-backend lifecycle path.
 
 `Omagen.qml`, `SessionState.qml`, and feature controllers currently carry
 overlapping session, style, busy, Demo, Apply, and route state. The existing
@@ -234,19 +272,26 @@ Classify each value as one of:
 - controller operation state; or
 - derived route state.
 
-Then add fake-backend QML tests for Apply, Demo, Cancel, Quit, recovery, and
-stale responses. Extract a state model only where it creates a real seam with a
-small interface and better tests; do not split files just to lower a line-count
-warning.
+Add focused fake-backend tests only for unverified controller behavior such as
+Cancel, Quit, recovery, and stale responses. Extract a state model only where
+it creates a real seam with a small interface and better tests; do not split
+files just to lower a line-count warning.
 
 ### Worth exploring: prove the runtime/bar ownership sequence
 
-Unit tests cover pieces of Apply, runtime, and bar-profile restoration, but not
-the complete sequence from original `shell.json` through Preview, owned runtime
-activation, Apply, and later Cancel/recovery. Add one integration-level test
-around that seam before changing lock or snapshot ordering.
+**Status: Uncertain verification gap.** Package-level tests exist, but the
+targeted search for this refresh did not identify one test proving the complete
+sequence. This is not evidence of a current product defect; record a separate
+issue and approved specification before changing lock or snapshot ordering.
+
+Unit tests cover pieces of Apply, runtime, and bar-profile restoration. A
+single end-to-end test of the original `shell.json` through Preview, owned
+runtime activation, Apply, and later Cancel/recovery was not identified in the
+targeted search.
 
 ### Speculative: private seams inside `omarchy`
+
+**Status: Uncertain/speculative; no extraction is approved.**
 
 `omarchy.Client` is not shallow: deleting it would spread native command,
 locking, timeout, logging, rollback, and restoration semantics across several
@@ -257,38 +302,37 @@ locality. ADR-0005's parity conditions still apply.
 
 ## Safety and lifecycle findings
 
-These are not cleanup suggestions. They are behavior-sensitive risks to address
-only in separately scoped changes.
+The snapshot separates historical observations from remaining implementation
+work. Behavior changes still need their own issue and approved specification.
 
 ### Preview detached-work timing
 
-An independent audit run observed a timing-sensitive failure in
-`internal/omarchy` where the critical Preview path waited about 445 ms against a
-400 ms assertion while an optional post-commit adapter left a child process
-running. A later cached/full run passed, so treat this as flaky evidence rather
-than a deterministic failure.
-
-Before changing implementation, reproduce with a controlled adapter that spawns
-grandchildren and inherits stdout/stderr descriptors. Cover Preview and Apply
-with `--run`, `--skip`, `--wait critical`, and `--wait full`. The contract is
-that optional post-commit work cannot strand the critical transaction.
+**Status: Resolved as a test-only timing adjustment; historical observation.**
+The original audit saw a timing-sensitive failure in `internal/omarchy` around
+an optional post-commit adapter. Commit `0922370` changed the test delay and
+assertion window; it did not change product behavior. The observation does not
+establish a deterministic Preview defect. Any future investigation should use a
+controlled adapter that spawns grandchildren and inherits stdout/stderr, and
+cover Preview and Apply with `--run`, `--skip`, `--wait critical`, and
+`--wait full` before proposing behavior changes.
 
 ### Demo cleanup ownership proof
 
-`demo.Service` checks the session identity before cleanup, then removes the
-persisted `DemoDir`. The cleanup path should also prove that the directory is
-inside the session-owned directory and has the expected Demo shape before any
-recursive removal. Add a refusal test for a corrupted or malicious persisted
-path before changing the implementation.
+**Status: Resolved in source; tracker issue remains open.** Commit `bed2993`
+adds path ownership checks and tests under approved specification
+[#046](../../specs/046-demo-close-ownership/spec.md). GitHub [issue #46](https://github.com/prettyletto/omagen/issues/46)
+is still open at this snapshot, so source and tracker state should not be
+conflated.
 
 ### Prepared session without the active marker
 
-Cleanup normally treats all non-active session directories as stale, while the
-transaction ordering makes a prepared Apply recoverable through the active
-marker. The repository does not currently document or test the case where the
-session record survives but the marker is missing or corrupt. Decide whether
-that state is intentionally unrecoverable; then encode the decision in a test
-and an ADR if it is load-bearing.
+**Status: Remaining behavior implementation.** Approved policy is recorded in
+[#047](../../specs/047-recovery-marker-policy/spec.md) and
+[ADR-0007](../adr/0007-missing-active-session-marker-policy.md). Open GitHub
+[issue #59](https://github.com/prettyletto/omagen/issues/59) owns implementing
+that policy. Current cleanup can still remove orphan session records when no
+active marker is loaded; this documentation refresh does not change that
+behavior.
 
 ## Test and validation baseline
 
@@ -312,43 +356,34 @@ Go tests, race tests, vet, bundled backend provenance, CLI smoke commands,
 manifest/version consistency, required files, Demo assets, symlink rejection,
 and QML syntax when `qmllint` is installed.
 
-### Current audit evidence
+### Current evidence (2026-12-04)
 
-- `go test ./...` with the temporary cache: pass.
-- `go test -race ./...` with the temporary cache: pass.
-- `go vet ./...` with the temporary cache: pass.
-- `scripts/architecture-check.sh`: pass, with five size warnings.
-- Documentation link and context-integrity checks: pass.
-- `qmllint`: available and passed over the repository QML during the audit.
-- `qml/tests/` contains seven QtTest files, but the full gate does not execute
-  them and the repository has no CI job for them.
-- `qmltestrunner` was present but could not run in this desktop-restricted
-  environment because its GTK/display setup failed. Treat QML behavior tests as
-  a separate environment requirement until a supported headless invocation is
-  established.
+This refresh verified the selected `origin/dev` snapshot at
+`6fba1a54d8cbec0b8cc1a1322ccc7eb84c923936`:
 
-### Coverage signals
+- `scripts/architecture-check.sh`: passed with three size warnings, listed
+  below.
+- Documentation link and context-integrity checks: passed.
+- `.github/workflows/quality.yml` runs the 11 QML behavior-test files under
+  QtTest and Xvfb on `dev` and `main` pushes and pull requests.
+- Local `scripts/v1-check.sh` runs QML syntax lint with `qmllint` when
+  available; it does not invoke `qmltestrunner`.
+- QML behavior tests were not run locally for this refresh. Their current
+  validation evidence is the hosted CI job, not a local desktop run.
 
-Coverage is a prioritization signal, not a quality score. The audit observed:
-
-| Package | Coverage | Follow-up |
-| --- | ---: | --- |
-| `internal/themeedit` | 29.0% | Add service tests for catalog, merged trees, backgrounds, and recipe export. |
-| `internal/cli` | 41.2% | Add adapter tests for Bar, Cleanup, Demo, and shared style grammar. |
-| `internal/demo` | 41.4% | Cover native command and cleanup error paths. |
-| `internal/preview` | 49.7% | Cover ownership, validation, and failure branches. |
-| `internal/fsutil` | 49.1% | Cover filesystem error paths and ownership assumptions. |
-| `internal/apply` | 55.3% | Cover recovery and commit edge cases. |
-| `internal/settings` | 67.9% | Reasonable baseline; extend only for changed behavior. |
-| `internal/studio` | 83.0% | Model coverage is good; command entrypoint remains thin. |
+The Go unit, race, vet, and QML lint results recorded by the 2026-08-31 audit
+are historical and were not rerun for this documentation change. The old
+package-coverage percentages are omitted because no current coverage run was
+made; they should not be used as current prioritization data.
 
 ## Size warnings are review prompts
 
-After the cleanup above, the architecture checker currently reports:
+On the selected `dev` snapshot, checked 2026-12-04, the architecture checker
+reports:
 
-- `Omagen.qml` — about 2,000 lines;
-- `qml/components/AdvancedStyleEditor.qml` — about 1,094 lines;
-- `qml/components/ShellLab.qml` — about 842 lines;
+- `Omagen.qml` — 2,091 lines;
+- `qml/components/AdvancedStyleEditor.qml` — 1,095 lines;
+- `qml/components/ShellLab.qml` — 842 lines;
 
 These warnings do not authorize a split. Before extracting a module, record:
 
@@ -363,34 +398,34 @@ which intentionally reports warnings rather than failing the gate.
 
 ## Developer documentation backlog
 
-The following documentation work is worth keeping visible:
+Current status on the selected snapshot:
 
-- Keep the `theme-edit` recipe and CLI reference aligned with the backend
-  command and QML gateway contracts when those change.
-- Document the QML QtTest suite separately from `qmllint`, including the
-  supported runner and headless prerequisites once established.
-- Add documentation-only validation to CI, or at least include `README.md`,
-  `SUMMARY.md`, `docs/**`, `book.toml`, and `AGENTS.md` in the relevant pull
-  request paths.
-- Document shader source/compiler provenance and the status of the compiled
-  QSB assets.
-- Explain the runtime/native transaction lock relationship and which steps are
-  critical, post-commit, or independently recoverable.
-- Add a release checklist for source changes, deterministic rebuild, both
-  bundled executables, manifest/version consistency, package validation, and
-  promotion between `nightly`, `dev`, and `main`.
+- **Remaining, conditional maintenance:** Keep the `theme-edit` recipe and CLI
+  reference aligned when the backend command or QML gateway contract changes;
+  no current contradiction was found in this refresh.
+- **Resolved:** QML behavior tests are distinguished from `qmllint` in this
+  guide and their hosted QtTest/Xvfb job is documented above.
+- **Resolved:** docs CI validates links and builds the book for the configured
+  `dev` and `main` branch events.
+- **Remaining:** Record the QSB compiler version and reproducible shader build
+  command alongside the existing source/artifact hash checks.
+- **Resolved:** the lifecycle architecture contract explains the native/runtime
+  transaction lock relationship and critical versus post-commit work.
+- **Resolved:** the packaging release recipe contains the checklist for source
+  changes, deterministic rebuilds, bundled executables, manifest/version
+  consistency, package validation, and promotion among `nightly`, `dev`, and
+  `main`.
 
-## Suggested order of work
+## Follow-up boundaries
 
-1. Make the confirmed cleanup candidates their own small, behavior-neutral
-   changes with focused tests and package assertions.
-2. Stabilize and characterize the Preview detached-work contract.
-3. Add Demo path-ownership tests and decide the prepared-session marker policy.
-4. Characterize Generation/Preview outputs, then deepen candidate materialization.
-5. Extract the CLI-local shared style parser with exact wire and error contract
-   tests.
-6. Revisit QML state ownership and the `session` style-language split only when
-   a concrete seam offers measurable leverage.
+1. Implement the approved missing-marker policy under [issue #59](https://github.com/prettyletto/omagen/issues/59)
+   with its own behavior tests and validation.
+2. Give exploratory materialization, CLI grammar, QML state ownership, and
+   lifecycle-test opportunities separate issues and specifications before
+   implementation.
+3. Investigate the uncertain complete runtime/bar sequence before proposing
+   changes to lock or snapshot ordering.
 
-This order keeps deletion and documentation work separate from behavior changes,
-and makes each future refactor reviewable against a preserved contract.
+The resolved cleanup, test timing, and Demo ownership findings are retained as
+evidence, not as new work requests. Existing approved work and open issue state
+are linked above so contributors can follow the right owner.
