@@ -321,12 +321,12 @@ The expected final line is:
 V1 automated regression gate: PASS
 ~~~
 
-## Real desktop UI testing
+## Private desktop UI testing
 
-Use the repository-local host-side helper for visual and interaction checks
-against the running Omarchy/Hyprland session. It covers shell summon/hide,
-JSON client and layer lookup, focused-monitor screenshots, keyboard/text input,
-and safe waits; see [Real desktop UI testing](development/ui-testing.md).
+Use an isolated `agent-desktop` session for visual and interaction checks.
+Stage the Omarchy shell and Omagen plugins in its private home and follow
+[Private desktop and release testing](development/ui-testing.md). Never use
+the user’s running desktop as a fallback.
 
 ## Repository health notes
 
@@ -341,10 +341,11 @@ follow-up work, see
 - Keep the bundled runtime binary at the repository root
   <code>bin/omagen</code>.
 - Resolve that binary from QML with the plugin-relative path.
-- Do not start a second standalone Quickshell process.
+- Do not start a second Quickshell on the user’s desktop. A private test
+  session may run its own isolated shell.
 - Do not edit packaged Omarchy files under <code>/usr/share/omarchy/</code>.
 - Preserve Quattro's native widget layout and input ownership.
 - Keep backend session state authoritative for Cancel, Quit, Apply, and
   recovery.
-- Report focused test results separately from live desktop or visual
+- Report focused test results separately from private desktop or visual
   confirmation.
