@@ -137,6 +137,17 @@ Read callers and callees only when the change crosses a documented seam.
 
 ## Testing expectations
 
+Interactive Omagen testing MUST use a private desktop session with its own
+compositor, HOME, XDG directories, and process group. Do not target the user’s
+live desktop, shell, or installed plugins. Follow `skills/testing-omagen/SKILL.md`
+and `docs/development/ui-testing.md`; if private input or portal access is
+unavailable, report the incomplete check instead of falling back to the host.
+
+When an Omagen change affects a tested flow, UI, command, wire contract,
+package, release process, or testing dependency, update the affected tests,
+fixtures, automation, and testing guidance in the same change. If an update or
+check cannot be completed, record the exact gap and follow-up in the handoff.
+
 For Go changes, run from `backend/`:
 
 ```sh
@@ -170,9 +181,9 @@ global context file. See `docs/agents/domain.md` and `context-map.yaml`.
 
 ### Repo-local live UI skill
 
-For real interactive Omagen testing on the live Omarchy/Hyprland desktop, read
-`skills/testing-omagen/SKILL.md` and use `scripts/ui-test`. This skill is scoped
-to this repository and does not replace the normal Go, QML, or packaging tests.
+For interactive Omagen testing, read `skills/testing-omagen/SKILL.md` and use
+a private desktop session as described there. This skill does not replace the
+normal Go, QML, or packaging tests.
 
 ## Handoff
 

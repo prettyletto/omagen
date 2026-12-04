@@ -9,7 +9,7 @@ contributor and packaging workflow. Use the domain recipe in
 
 - [`cli.md`](cli.md) — backend command families, lifecycle sequence, and safe
   inspection/mutation guidance.
-- [`ui-testing.md`](ui-testing.md) — guarded live Omarchy/Hyprland testing.
+- [`ui-testing.md`](ui-testing.md) — private desktop and local release testing.
 - [`release-process.md`](release-process.md) — nightly → dev → generated
   `release/*` → main promotion, CI gates, marketplace preflight, and release
   evidence.
