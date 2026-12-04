@@ -88,12 +88,17 @@ From a local checkout, run:
 
 The uninstaller recovers an active Omagen session and preserves permanent
 themes, unrelated plugins, and resources without Omagen ownership markers.
-For package-only removal, use the native plugin manager explicitly:
+For an installed package, run the uninstaller shipped in the overlay plugin:
 
-```zsh
-omarchy plugin remove pretty.omagen --yes
-omarchy plugin remove pretty.omagen.bar --yes
+```sh
+"${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins/pretty.omagen/uninstall.sh"
 ```
+
+It recovers an active session before asking Omarchy to remove either plugin
+package, then removes Omagen-owned runtime integrations and state. If recovery
+cannot be verified, removal stops with the recovery tool and state still
+available. Do not invoke native plugin removal first; that can delete the
+backend needed for recovery. Omarchy owns plugin references in `shell.json`.
 
 The stable `main` branch must retain the user-facing installation and removal
 instructions in its own root README before the final release promotion.

@@ -23,7 +23,8 @@ Omarchy, and the runtime adapters meet through explicit data/protocol seams.
 
 - `~/.config/omarchy/plugins/pretty.omagen/` contains the overlay entry
   points, `qml/`, the shared backend executable, Studio/runtime helpers, Demo
-  assets, and the `bar/BarSizing.js` helper used by the overlay.
+  assets, the executable `uninstall.sh` recovery-aware removal command, and
+  the `bar/BarSizing.js` helper used by the overlay.
 - `~/.config/omarchy/plugins/pretty.omagen.bar/` contains the full-Bar entry
   point, Bar host files, `bar/` presets/widgets, the maintained Quattro clone,
   its bounded `qml/services/BoundedOutputParser.qml` dependency, and compiled
