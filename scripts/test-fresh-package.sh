@@ -20,6 +20,11 @@ mkdir -p "$PACKAGE"
 cp -a "$ROOT"/. "$PACKAGE"/
 rm -rf -- "$PACKAGE/.git" "$PACKAGE/.tmp" "$PACKAGE/target"
 
+[[ -x "$PACKAGE/uninstall.sh" ]] || {
+    printf 'fresh package: executable uninstall.sh is missing\n' >&2
+    exit 1
+}
+
 git -C "$PACKAGE" init -q
 git -C "$PACKAGE" config user.email "fresh-package@example.invalid"
 git -C "$PACKAGE" config user.name "Omagen Fresh Package"
