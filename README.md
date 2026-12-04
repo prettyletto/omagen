@@ -38,7 +38,9 @@ cd omagen
 ```
 
 For tester or release-candidate validation, inspect an immutable full commit
-before installing it. The bootstrap refuses a mutable branch head:
+before installing it. The bootstrap refuses a mutable branch head, verifies
+both bundled backend executables against the exact source commit, and asks for
+interactive confirmation before running the fetched installer:
 
 ```zsh
 git clone https://github.com/prettyletto/omagen.git /tmp/omagen-review
@@ -48,6 +50,15 @@ OMAGEN_TEST_BRANCH=nightly \
 OMAGEN_TEST_COMMIT=<full-40-character-commit-sha> \
   ./scripts/install-branch.sh
 ```
+
+When GitHub artifact attestations are available, the bootstrap checks their
+repository, workflow, and source-commit identity for both executables. If the
+attestations are unavailable, it can rebuild and compare both files only when
+the exact Go toolchain pinned by that commit is already installed. Otherwise
+it stops before running fetched code. The displayed SHA-256 fingerprints help
+identify the files; fingerprints alone do not prove their source or publisher.
+Review the selected source commit: provenance does not guarantee that its code
+is safe.
 
 Run the local repository gate from zsh:
 

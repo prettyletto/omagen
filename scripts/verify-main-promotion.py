@@ -10,6 +10,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from release_version import validate_release_version
+
 
 def main() -> int:
     parser = argparse.ArgumentParser()
@@ -17,7 +19,8 @@ def main() -> int:
     parser.add_argument("--expected-dev-sha", required=True)
     parser.add_argument("--head-sha", required=True)
     args = parser.parse_args()
-    path = args.root / ".github/release-provenance.json"
+    root = args.root.resolve()
+    path = root / ".github/release-provenance.json"
 
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -41,10 +44,19 @@ def main() -> int:
     if not re.fullmatch(r"[0-9a-f]{40}", args.head_sha):
         print("--head-sha must be a full lowercase SHA", file=sys.stderr)
         return 1
+    release_version = data.get("releaseVersion")
+    if not isinstance(release_version, str):
+        print("Release version validation failed: releaseVersion must be a string", file=sys.stderr)
+        return 1
+    try:
+        validate_release_version(root, release_version)
+    except ValueError as exc:
+        print(f"Release version validation failed: {exc}", file=sys.stderr)
+        return 1
 
     result = subprocess.run(
         ["git", "merge-base", "--is-ancestor", source_sha, args.head_sha],
-        cwd=args.root,
+        cwd=root,
         check=False,
     )
     if result.returncode != 0:

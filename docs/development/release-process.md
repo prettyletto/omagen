@@ -27,26 +27,20 @@ audit boundary between each branch.
 
 ## Release states
 
-The `v2.0.0` release uses these immutable states:
+A stable release follows these immutable states:
 
 1. A reviewed `nightly` snapshot is promoted to `dev`.
-2. The validated `dev` head receives a candidate tag such as `v2.0.0-rc.1`.
-3. Candidate testing is repeated with a new tag whenever the source commit
-   changes.
-4. The Product documentation promotion workflow creates a `release/*` branch
-   from that exact `dev` head, projects the canonical product README to the
-   repository root, pushes the branch, and reports a manual pull request
-   handoff. The maintainer uses the workflow summary's comparison link, title,
-   and review body to open one reviewed pull request into `main`.
-5. The complete generated release branch, including all product code and
-   product documentation, is merged into `main`.
-6. The exact stable `main` commit receives the `v2.0.0` tag.
-7. Only that exact full SHA is submitted to or updated in the Omarchy plugin
-   marketplace.
+2. Before candidate validation, the release version is set on `dev`: both plugin manifests, the Go backend version, and the finalized bundled binaries must describe the same package version. The manifests and backend use `2.0.4`; provenance and tags use `v2.0.4`.
+3. The validated `dev` head receives a candidate tag such as `v2.0.4-rc.1`.
+4. Candidate testing is repeated with a new tag whenever the source commit or package version changes.
+5. The Product documentation promotion workflow creates a `release/*` branch from that exact `dev` head, projects the canonical product README to the repository root, pushes the branch, and reports a manual pull request handoff. The maintainer uses the workflow summary's comparison link, title, and review body to open one reviewed pull request into `main`.
+6. The complete generated release branch, including all product code and product documentation, is merged into `main`.
+7. The exact stable `main` commit receives the tag matching the validated package version. For the forward correction in issue #54, the intended version is `v2.0.4`; create that tag only after its future stable PR merges, and do not move existing tags.
+8. Only that exact full SHA is submitted to or updated in the Omarchy plugin marketplace.
 
-Both `manifest.json` and `bar-manifest.json` are one source-wide plugin set.
-Their IDs, entry points, ownership, and synchronized versions must remain
-unchanged during candidate approval unless the release is restarted.
+`manifest.json` and `bar-manifest.json` are one source-wide plugin set. Their IDs, entry points, ownership, and versions must agree. The Go backend version and `bin/omagen ping` must match the manifest version, and both checked-in binaries must match deterministic builds of the backend source. The source package stores the version without `v`; candidate tags and `.github/release-provenance.json` include `v`.
+
+Do not change package versions after a candidate has been approved. If source or version changes, restart candidate validation from the new exact `dev` head.
 
 ## Product documentation promotion
 
@@ -56,17 +50,24 @@ validated `dev` head is ready, run the **Product documentation promotion**
 workflow from the repository's Actions page with:
 
 - the exact full SHA of the current `dev` head;
-- the release version, such as `v2.0.0`; and
-- a new `release/<version>` branch name.
+- the release version matching the source package, currently `v2.0.4`; and
+- a new `release/<version>` branch name, currently `release/v2.0.4`.
 
-The workflow refuses a moved or mutable `dev` source, validates product links,
-projects the canonical README to the repository root, records
-`.github/release-provenance.json`, and pushes the generated branch. After a
-successful run, use the workflow summary's comparison link, suggested title,
-and review body to create the pull request manually into `main`. The workflow
-does not create or merge the pull request or write directly to the protected
-stable branch. The resulting release pull request is the single review
-boundary for the complete product code and the stable product presentation.
+The workflow refuses a moved or mutable `dev` source and checks that the
+requested `release_version` matches both manifests and `bin/omagen ping` before
+creating or pushing a branch. It then projects the canonical README to the
+repository root and records `.github/release-provenance.json`; the generated
+release branch adds only those files. After a successful run, use the workflow
+summary's comparison link, suggested title, and review body to create the pull
+request manually into `main`. The workflow does not create or merge the pull
+request or write directly to the protected stable branch. Stable-main
+verification repeats the package/provenance version check.
+
+On the installed Omarchy `4.5.0-3` system inspected for issue #54,
+`omarchy plugin update` fetches `origin HEAD` and compares Git commit IDs. That
+command does not use `manifest.version` as its update trigger. This evidence is
+specific to the inspected command and version; it does not establish how a
+separate marketplace page or another updater presents package versions.
 
 ## Required gates
 
@@ -131,7 +132,7 @@ Users must still inspect the source and decide whether to trust the plugin.
 - [ ] Preview, Apply, Cancel, Quit, and Recovery paths are tested.
 - [ ] Both supported Omarchy versions are tested on a real desktop.
 - [ ] Fresh install, upgrade, uninstall, and rollback are tested.
-- [ ] Both manifests and bundled binaries report the same release version.
+- [ ] Both manifests and `bin/omagen ping` report the same release version, and both bundled binaries match deterministic builds of the backend source.
 - [ ] The checked-in GLSL/QSB pairs pass `scripts/verify-shader-provenance.py`.
 - [ ] Fresh-package validation passes from a clean Git-backed package fixture.
 - [ ] Marketplace preflight is `passed` or has exact maintainer-approved
