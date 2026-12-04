@@ -122,7 +122,7 @@ assert_recovery_failure_kept_state() {
     [[ -f "$STATE_ROOT/active-session.json" && -f "$STATE_ROOT/sentinel" ]] || fail 'a recovery failure removed recovery state'
     [[ -f "$CACHE_ROOT/sentinel" && -f "$SETTINGS_ROOT/settings.json" ]] || fail 'a recovery failure removed settings or cache'
     [[ -f "$DEFAULT_HOOK" && -f "$USER_THEME_SET" ]] || fail 'a recovery failure removed runtime integrations'
-    if rg -q '^omarchy:plugin remove ' "$TEST_EVENT_LOG"; then
+    if grep -q '^omarchy:plugin remove ' "$TEST_EVENT_LOG"; then
         fail 'native plugin removal ran before recovery was verified'
     fi
 }
@@ -175,7 +175,7 @@ test_missing_or_untrusted_backend_refuses() {
         write_active_marker
         write_owned_runtime_resources
         expect_uninstall_failure
-        if rg -q '^backend:session recover$' "$TEST_EVENT_LOG"; then
+        if grep -q '^backend:session recover$' "$TEST_EVENT_LOG"; then
             fail "$kind backend was invoked"
         fi
     done
@@ -186,7 +186,7 @@ test_recovery_failure_refuses() {
     write_active_marker
     write_owned_runtime_resources
     expect_uninstall_failure
-    rg -q '^backend:session recover$' "$TEST_EVENT_LOG" || fail 'recovery backend was not invoked'
+    grep -q '^backend:session recover$' "$TEST_EVENT_LOG" || fail 'recovery backend was not invoked'
 }
 
 test_remaining_marker_refuses() {
@@ -194,7 +194,7 @@ test_remaining_marker_refuses() {
     write_active_marker
     write_owned_runtime_resources
     expect_uninstall_failure
-    rg -q '^backend:session recover$' "$TEST_EVENT_LOG" || fail 'recovery backend was not invoked'
+    grep -q '^backend:session recover$' "$TEST_EVENT_LOG" || fail 'recovery backend was not invoked'
 }
 
 test_unmarked_integrations_are_preserved() {
