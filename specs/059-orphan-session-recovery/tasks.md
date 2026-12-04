@@ -63,9 +63,11 @@
 - [x] T019 [P] [US1] Add uninstall integration tests for absent-marker session entries in both primary and legacy roots, symlinked roots into user data, unsafe cleanup JSON, session state appearing during cleanup, and mutation-lock exclusion during removal in `scripts/test-uninstall.sh`.
 - [x] T020 [US1] Make `uninstall.sh` fail closed for markerless/unsafe session roots and unsafe cleanup results, then recheck state under the shared mutation lock and hold that lock through state deletion.
 - [x] T021 Run the uninstall test, full Go/race/vet gates, and Qt 6 packaged gate after the uninstall preservation change; update the handoff and final check status.
-- [x] T022 [US2] Add a regression test that makes `Store.Delete` fail after removing the session directory and asserts the session record and persisted bar snapshot remain available for a successful retry in `backend/internal/session/recovery_test.go`.
+- [x] T022 [US2] Add a regression test that makes deletion of a legacy-root candidate fail and asserts exactly one candidate plus its persisted bar snapshot remain available for a successful retry in `backend/internal/session/recovery_test.go`.
 - [x] T023 [US2] Keep the bar snapshot until session-record deletion succeeds; if snapshot deletion fails after record deletion, restore the record and saved snapshot so recovery remains retryable in `backend/internal/session/service.go`.
-- [x] T024 Run the focused orphan recovery test, full Go/race/vet gates, and Qt 6 packaged gate after the retry fix; update the final check status.
+- [x] T024 Run the focused orphan recovery test, full Go/race/vet gates, and Qt 6 packaged gate after the initial snapshot retry fix; update the final check status.
+- [x] T025 [US2] Restore failed orphan deletions to the candidate's original primary or legacy root, preventing duplicate session IDs from making retry ambiguous in `backend/internal/session/store.go` and `backend/internal/session/service.go`.
+- [x] T026 [US2] Run the focused legacy-root retry regression, full Go/race/vet gates, and Qt 6 packaged gate after root-aware restoration; update the final check status. The full Qt 6 v1-check gate passed on 2026-12-04, including Go tests, race tests, vet, and bundled backend provenance.
 
 ## Dependencies & Execution Order
 
@@ -75,7 +77,7 @@
 - **User Story 2**: Depends on Story 1 candidate enumeration and lock-guarded Begin/status behavior. Write T008–T011 before T012–T015.
 - **Uninstall integration**: Add T019's regression tests before T020; it depends on the cleanup result and candidate listing from US1.
 - **Polish**: Depends on both stories and uninstall integration.
-- **Finalization retry fix**: Add T022's failure-injection test before T023; it completes Story 2's FR-008/SC-005 retry guarantees.
+- **Finalization retry fixes**: Add T022's legacy-root failure-injection test before T025; T026 reruns the full gates for the root-aware retry guarantee in FR-008/SC-005.
 
 ### User Story Dependencies
 

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/prettyletto/omagen/backend/internal/barprofile"
+	"github.com/prettyletto/omagen/backend/internal/fsutil"
 )
 
 func TestActiveSessionLifecycleAndRecovery(t *testing.T) {
@@ -194,6 +195,75 @@ func TestRecoverOrphanStoreDeleteFailureRetainsBarSnapshotForRetry(t *testing.T)
 	if err := os.Remove(protocolRoot); err != nil {
 		t.Fatal(err)
 	}
+	result, err := service.RecoverOrphan(record.SessionID, nil)
+	if err != nil || !result.Recovered {
+		t.Fatalf("retry recovery=%#v err=%v", result, err)
+	}
+	if _, err := store.Load(record.SessionID); err == nil {
+		t.Fatal("session record remains after successful retry")
+	}
+	if barStore.exists {
+		t.Fatal("bar snapshot remains after successful retry")
+	}
+	if len(barStore.restoredConfigs) != 2 || barStore.restoredConfigs[1] != string(persistedSnapshot.Config) {
+		t.Fatalf("retry restored configs = %#v", barStore.restoredConfigs)
+	}
+}
+
+func TestRecoverOrphanLegacyStoreDeleteFailureRetainsSingleCandidateAndBarSnapshotForRetry(t *testing.T) {
+	store := testStore(t)
+	legacyRoot := filepath.Join(t.TempDir(), "legacy-sessions")
+	store.legacyRoot = legacyRoot
+	record := testRecord("orphan-legacy-delete-retry")
+	persistedSnapshot := barprofile.Snapshot{
+		SchemaVersion: barprofile.SchemaVersion,
+		ConfigPath:    "/home/user/.config/omarchy/shell.json",
+		ConfigExists:  true,
+		ConfigMode:    0o600,
+		Config:        []byte("original shell config"),
+	}
+	recordSnapshot := persistedSnapshot
+	recordSnapshot.Config = nil
+	record.BarSnapshot = &recordSnapshot
+	if err := (&Store{root: legacyRoot}).Save(record); err != nil {
+		t.Fatal(err)
+	}
+	barStore := &retryableBarSnapshotStore{snapshot: persistedSnapshot, exists: true}
+	fake := &fakeOmarchy{theme: "changed", background: BackgroundRef{Kind: "external", Path: "/tmp/changed.png"}}
+	service := NewService(store, fake, barStore)
+
+	legacyDir := filepath.Join(legacyRoot, record.SessionID)
+	failRemoval := true
+	store.removeAll = func(path string) error {
+		if filepath.Clean(path) == filepath.Clean(legacyDir) && failRemoval {
+			failRemoval = false
+			return errors.New("injected legacy session directory removal failure")
+		}
+		return fsutil.RemoveAllAndSync(path)
+	}
+	if _, err := service.RecoverOrphan(record.SessionID, nil); err == nil {
+		t.Fatal("expected legacy session directory deletion failure")
+	}
+	if _, err := store.Load(record.SessionID); err != nil {
+		t.Fatalf("legacy session record was not available after delete failure: %v", err)
+	}
+	candidates, err := store.ListOrphanCandidates()
+	if err != nil {
+		t.Fatalf("list candidates after legacy deletion failure: %v", err)
+	}
+	if len(candidates) != 1 || candidates[0].SessionID != record.SessionID {
+		t.Fatalf("candidates after legacy deletion failure = %#v", candidates)
+	}
+	if _, err := os.Stat(store.primarySessionDir(record.SessionID)); !os.IsNotExist(err) {
+		t.Fatalf("failed legacy deletion created a primary-root duplicate: %v", err)
+	}
+	if !barStore.exists {
+		t.Fatal("bar snapshot was deleted before session-record deletion succeeded")
+	}
+	if len(barStore.restoredConfigs) != 1 || barStore.restoredConfigs[0] != string(persistedSnapshot.Config) {
+		t.Fatalf("first recovery restored configs = %#v", barStore.restoredConfigs)
+	}
+
 	result, err := service.RecoverOrphan(record.SessionID, nil)
 	if err != nil || !result.Recovered {
 		t.Fatalf("retry recovery=%#v err=%v", result, err)

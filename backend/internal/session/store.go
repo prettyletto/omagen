@@ -14,6 +14,7 @@ import (
 type Store struct {
 	root       string
 	legacyRoot string
+	removeAll  func(string) error
 }
 
 func NewStore() (*Store, error) {
@@ -29,10 +30,23 @@ func NewStore() (*Store, error) {
 }
 
 func (s *Store) Save(record Record) error {
+	return s.saveInSessionDir(record, s.primarySessionDir(record.SessionID))
+}
+
+func (s *Store) saveInSessionDir(record Record, sessionDir string) error {
 	if err := validateRecord(record, record.SessionID); err != nil {
 		return err
 	}
-	if err := fsutil.AtomicWriteJSON(filepath.Join(s.root, record.SessionID, "session.json"), record, 0o600); err != nil {
+	primaryDir := filepath.Clean(s.primarySessionDir(record.SessionID))
+	legacyDir := ""
+	if s.legacyRoot != "" {
+		legacyDir = filepath.Clean(filepath.Join(s.legacyRoot, record.SessionID))
+	}
+	cleanSessionDir := filepath.Clean(sessionDir)
+	if cleanSessionDir != primaryDir && cleanSessionDir != legacyDir {
+		return fmt.Errorf("session directory is outside configured store roots")
+	}
+	if err := fsutil.AtomicWriteJSON(filepath.Join(cleanSessionDir, "session.json"), record, 0o600); err != nil {
 		return fmt.Errorf("persist session record: %w", err)
 	}
 	return nil
@@ -194,20 +208,27 @@ func (s *Store) Delete(sessionID string) error {
 		return fmt.Errorf("invalid session id")
 	}
 	var errs []error
-	if err := fsutil.RemoveAllAndSync(s.primarySessionDir(sessionID)); err != nil {
+	if err := s.removeAllAndSync(s.primarySessionDir(sessionID)); err != nil {
 		errs = append(errs, err)
 	}
 	if s.legacyRoot != "" {
-		if err := fsutil.RemoveAllAndSync(filepath.Join(s.legacyRoot, sessionID)); err != nil {
+		if err := s.removeAllAndSync(filepath.Join(s.legacyRoot, sessionID)); err != nil {
 			errs = append(errs, err)
 		}
 	}
 	// Preview/apply history was removed. Clean any protocol journal left by an
 	// older engine when its owning session is cleared.
-	if err := fsutil.RemoveAllAndSync(filepath.Join(s.StateRoot(), "protocol", sessionID)); err != nil {
+	if err := s.removeAllAndSync(filepath.Join(s.StateRoot(), "protocol", sessionID)); err != nil {
 		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
+}
+
+func (s *Store) removeAllAndSync(path string) error {
+	if s.removeAll != nil {
+		return s.removeAll(path)
+	}
+	return fsutil.RemoveAllAndSync(path)
 }
 
 func (s *Store) SessionDir(sessionID string) string {

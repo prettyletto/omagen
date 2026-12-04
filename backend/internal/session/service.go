@@ -378,6 +378,7 @@ func (s *Service) RecoverOrphanLocked(sessionID string, cleanupPreview func(stri
 	if err != nil {
 		return RecoverResult{}, fmt.Errorf("load orphan session: %w", err)
 	}
+	sessionDir := s.store.SessionDir(sessionID)
 	if record.ApplyPhase == ApplyPhasePrepared {
 		return RecoverResult{}, fmt.Errorf("prepared Apply must be resolved first: %w", ErrApplyInProgress)
 	}
@@ -394,7 +395,7 @@ func (s *Service) RecoverOrphanLocked(sessionID string, cleanupPreview func(stri
 		return RecoverResult{}, err
 	}
 	if err := s.store.Delete(sessionID); err != nil {
-		if saveErr := s.store.Save(record); saveErr != nil {
+		if saveErr := s.store.saveInSessionDir(record, sessionDir); saveErr != nil {
 			return RecoverResult{}, errors.Join(fmt.Errorf("remove orphan session: %w", err), fmt.Errorf("restore orphan session record: %w", saveErr))
 		}
 		return RecoverResult{}, fmt.Errorf("remove orphan session: %w", err)
@@ -403,7 +404,7 @@ func (s *Service) RecoverOrphanLocked(sessionID string, cleanupPreview func(stri
 		if err := s.bar.DeleteSnapshot(sessionID); err != nil {
 			var restoreErrs []error
 			restoreErrs = append(restoreErrs, fmt.Errorf("remove bar snapshot: %w", err))
-			if saveErr := s.store.Save(record); saveErr != nil {
+			if saveErr := s.store.saveInSessionDir(record, sessionDir); saveErr != nil {
 				restoreErrs = append(restoreErrs, fmt.Errorf("restore orphan session record: %w", saveErr))
 			}
 			if saveErr := s.bar.SaveSnapshot(sessionID, *barSnapshot); saveErr != nil {

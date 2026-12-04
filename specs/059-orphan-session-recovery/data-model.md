@@ -57,7 +57,9 @@ operation's order is:
 6. Session owner clears the selected record only after the preview owner has
    completed cleanup. The separately stored bar snapshot remains until record
    deletion succeeds; if snapshot cleanup then fails, recovery restores the
-   record and snapshot for retry. The orphan path does not create a new active
+   record and snapshot for retry. If record deletion fails, it is restored in
+   the same primary or legacy root that contained the candidate, avoiding
+   ambiguous duplicate IDs. The orphan path does not create a new active
    marker.
 
 On any error before step 6 completes, the record remains available and every
