@@ -33,9 +33,11 @@ The `v2.0.0` release uses these immutable states:
 2. The validated `dev` head receives a candidate tag such as `v2.0.0-rc.1`.
 3. Candidate testing is repeated with a new tag whenever the source commit
    changes.
-4. The release workflow creates a `release/*` branch from that exact `dev`
-   head, projects the canonical product README to the repository root, and
-   opens one reviewed pull request into `main`.
+4. The Product documentation promotion workflow creates a `release/*` branch
+   from that exact `dev` head, projects the canonical product README to the
+   repository root, pushes the branch, and reports a manual pull request
+   handoff. The maintainer uses the workflow summary's comparison link, title,
+   and review body to open one reviewed pull request into `main`.
 5. The complete generated release branch, including all product code and
    product documentation, is merged into `main`.
 6. The exact stable `main` commit receives the `v2.0.0` tag.
@@ -59,10 +61,12 @@ workflow from the repository's Actions page with:
 
 The workflow refuses a moved or mutable `dev` source, validates product links,
 projects the canonical README to the repository root, records
-`.github/release-provenance.json`, and opens a pull request into `main`. It does
-not write directly to or merge the protected stable branch. The resulting
-release pull request is the single review boundary for the complete product
-code and the stable product presentation.
+`.github/release-provenance.json`, and pushes the generated branch. After a
+successful run, use the workflow summary's comparison link, suggested title,
+and review body to create the pull request manually into `main`. The workflow
+does not create or merge the pull request or write directly to the protected
+stable branch. The resulting release pull request is the single review
+boundary for the complete product code and the stable product presentation.
 
 ## Required gates
 
