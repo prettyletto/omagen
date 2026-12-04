@@ -55,7 +55,10 @@ operation's order is:
    recorded bar baseline.
 5. Preview owner removes the selected session's owned preview artifacts.
 6. Session owner clears the selected record only after the preview owner has
-   completed cleanup. The orphan path does not create a new active marker.
+   completed cleanup. The separately stored bar snapshot remains until record
+   deletion succeeds; if snapshot cleanup then fails, recovery restores the
+   record and snapshot for retry. The orphan path does not create a new active
+   marker.
 
 On any error before step 6 completes, the record remains available and every
 unselected candidate remains unchanged. Existing active-marker recovery keeps

@@ -3,6 +3,7 @@ package session
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 
@@ -150,6 +151,64 @@ func TestRecoverOrphanRestoresBaselineThenCleansAndDeletesOnlySelectedCandidate(
 	}
 }
 
+func TestRecoverOrphanStoreDeleteFailureRetainsBarSnapshotForRetry(t *testing.T) {
+	store := testStore(t)
+	record := testRecord("orphan-bar-delete-retry")
+	persistedSnapshot := barprofile.Snapshot{
+		SchemaVersion: barprofile.SchemaVersion,
+		ConfigPath:    "/home/user/.config/omarchy/shell.json",
+		ConfigExists:  true,
+		ConfigMode:    0o600,
+		Config:        []byte("original shell config"),
+	}
+	recordSnapshot := persistedSnapshot
+	recordSnapshot.Config = nil
+	record.BarSnapshot = &recordSnapshot
+	if err := store.Save(record); err != nil {
+		t.Fatal(err)
+	}
+	barStore := &retryableBarSnapshotStore{snapshot: persistedSnapshot, exists: true}
+	fake := &fakeOmarchy{theme: "changed", background: BackgroundRef{Kind: "external", Path: "/tmp/changed.png"}}
+	service := NewService(store, fake, barStore)
+
+	// Store.Delete removes the session directory before trying to remove its
+	// legacy protocol journal. A file at the protocol parent makes that final
+	// step fail, so the service must retain both retry inputs.
+	protocolRoot := filepath.Join(store.StateRoot(), "protocol")
+	if err := os.WriteFile(protocolRoot, []byte("block protocol cleanup"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.RecoverOrphan(record.SessionID, nil); err == nil {
+		t.Fatal("expected session deletion failure")
+	}
+	if _, err := store.Load(record.SessionID); err != nil {
+		t.Fatalf("session record was not restored after delete failure: %v", err)
+	}
+	if !barStore.exists {
+		t.Fatal("bar snapshot was deleted before session-record deletion succeeded")
+	}
+	if len(barStore.restoredConfigs) != 1 || barStore.restoredConfigs[0] != string(persistedSnapshot.Config) {
+		t.Fatalf("first recovery restored configs = %#v", barStore.restoredConfigs)
+	}
+
+	if err := os.Remove(protocolRoot); err != nil {
+		t.Fatal(err)
+	}
+	result, err := service.RecoverOrphan(record.SessionID, nil)
+	if err != nil || !result.Recovered {
+		t.Fatalf("retry recovery=%#v err=%v", result, err)
+	}
+	if _, err := store.Load(record.SessionID); err == nil {
+		t.Fatal("session record remains after successful retry")
+	}
+	if barStore.exists {
+		t.Fatal("bar snapshot remains after successful retry")
+	}
+	if len(barStore.restoredConfigs) != 2 || barStore.restoredConfigs[1] != string(persistedSnapshot.Config) {
+		t.Fatalf("retry restored configs = %#v", barStore.restoredConfigs)
+	}
+}
+
 func TestRecoverOrphanFailureBoundariesRetainSessionRecord(t *testing.T) {
 	tests := []struct {
 		name         string
@@ -214,3 +273,32 @@ func (s *orphanRecoveryBarStore) LoadSnapshot(string) (barprofile.Snapshot, erro
 func (s *orphanRecoveryBarStore) Restore(barprofile.Snapshot) error              { return nil }
 func (s *orphanRecoveryBarStore) SaveSnapshot(string, barprofile.Snapshot) error { return nil }
 func (s *orphanRecoveryBarStore) DeleteSnapshot(string) error                    { return s.deleteErr }
+
+type retryableBarSnapshotStore struct {
+	snapshot        barprofile.Snapshot
+	exists          bool
+	restoredConfigs []string
+}
+
+func (s *retryableBarSnapshotStore) Capture(string) (barprofile.Snapshot, error) {
+	return s.snapshot, nil
+}
+func (s *retryableBarSnapshotStore) LoadSnapshot(string) (barprofile.Snapshot, error) {
+	if !s.exists {
+		return barprofile.Snapshot{}, os.ErrNotExist
+	}
+	return s.snapshot, nil
+}
+func (s *retryableBarSnapshotStore) Restore(snapshot barprofile.Snapshot) error {
+	s.restoredConfigs = append(s.restoredConfigs, string(snapshot.Config))
+	return nil
+}
+func (s *retryableBarSnapshotStore) SaveSnapshot(_ string, snapshot barprofile.Snapshot) error {
+	s.snapshot = snapshot
+	s.exists = true
+	return nil
+}
+func (s *retryableBarSnapshotStore) DeleteSnapshot(string) error {
+	s.exists = false
+	return nil
+}

@@ -389,10 +389,9 @@ func (s *Service) RecoverOrphanLocked(sessionID string, cleanupPreview func(stri
 			return RecoverResult{}, fmt.Errorf("cleanup preview: %w", err)
 		}
 	}
-	if s.bar != nil && record.BarSnapshot != nil {
-		if err := s.bar.DeleteSnapshot(sessionID); err != nil {
-			return RecoverResult{}, fmt.Errorf("remove bar snapshot: %w", err)
-		}
+	barSnapshot, err := s.loadOrphanBarSnapshot(record)
+	if err != nil {
+		return RecoverResult{}, err
 	}
 	if err := s.store.Delete(sessionID); err != nil {
 		if saveErr := s.store.Save(record); saveErr != nil {
@@ -400,7 +399,35 @@ func (s *Service) RecoverOrphanLocked(sessionID string, cleanupPreview func(stri
 		}
 		return RecoverResult{}, fmt.Errorf("remove orphan session: %w", err)
 	}
+	if barSnapshot != nil {
+		if err := s.bar.DeleteSnapshot(sessionID); err != nil {
+			var restoreErrs []error
+			restoreErrs = append(restoreErrs, fmt.Errorf("remove bar snapshot: %w", err))
+			if saveErr := s.store.Save(record); saveErr != nil {
+				restoreErrs = append(restoreErrs, fmt.Errorf("restore orphan session record: %w", saveErr))
+			}
+			if saveErr := s.bar.SaveSnapshot(sessionID, *barSnapshot); saveErr != nil {
+				restoreErrs = append(restoreErrs, fmt.Errorf("restore orphan bar snapshot: %w", saveErr))
+			}
+			return RecoverResult{}, errors.Join(restoreErrs...)
+		}
+	}
 	return RecoverResult{Recovered: true, SessionID: sessionID}, nil
+}
+
+func (s *Service) loadOrphanBarSnapshot(record Record) (*barprofile.Snapshot, error) {
+	if s.bar == nil || record.BarSnapshot == nil {
+		return nil, nil
+	}
+	snapshot, err := s.bar.LoadSnapshot(record.SessionID)
+	if err == nil {
+		return &snapshot, nil
+	}
+	if record.BarSnapshot.ConfigExists && len(record.BarSnapshot.Config) == 0 {
+		return nil, fmt.Errorf("load user bar snapshot: %w", err)
+	}
+	metadata := *record.BarSnapshot
+	return &metadata, nil
 }
 
 func (s *Service) restoreAndVerify(record Record) error {

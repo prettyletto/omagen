@@ -137,7 +137,9 @@ success, and the unselected candidate remains unchanged.
   steps succeed.
 - **FR-008**: Any failed or unverifiable step MUST leave the selected session
   record available for retry and MUST retain all remaining data needed to
-  continue recovery. Unselected candidate records MUST remain untouched.
+  continue recovery. This includes the separately persisted bar snapshot:
+  it MUST remain until session-record deletion succeeds. Unselected candidate
+  records MUST remain untouched.
 - **FR-009**: A corrupt active marker MUST return the documented integrity
   error before cleanup or lifecycle mutation. Its bytes and all potentially
   session-owned resources MUST remain unchanged; no record may be guessed as
@@ -194,7 +196,8 @@ success, and the unselected candidate remains unchanged.
 - **SC-005**: Tests cover Demo close, prepared Apply verification, baseline
   restoration, preview cleanup, session finalization, and a failure at each
   destructive boundary; failures retain the session record and remaining
-  recovery data.
+  recovery data, including the bar snapshot after session-record deletion
+  fails.
 - **SC-006**: Existing tests for valid active-session and committed Apply
   recovery continue to pass without behavior changes.
 - **SC-007**: Uninstall tests show that missing-marker session data in both
