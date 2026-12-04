@@ -20,7 +20,6 @@ on:
 
 permissions:
   contents: write
-  pull-requests: write
 
 concurrency:
   group: product-docs-promotion-${{ inputs.release_branch }}
@@ -75,18 +74,30 @@ jobs:
           git commit -m "docs: project product documentation for $RELEASE_VERSION"
           git push origin "HEAD:$RELEASE_BRANCH"
 
-      - name: Open reviewed main promotion pull request
+      - name: Write manual PR handoff
         env:
-          GH_TOKEN: ${{ github.token }}
           RELEASE_BRANCH: ${{ inputs.release_branch }}
           RELEASE_VERSION: ${{ inputs.release_version }}
           SOURCE_SHA: ${{ inputs.source_sha }}
         run: |
-          body_file="$RUNNER_TEMP/product-promotion.md"
-          cat > "$body_file" <<EOF
+          compare_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/compare/main...${RELEASE_BRANCH}?expand=1"
+          pr_title="Promote ${RELEASE_VERSION} product snapshot to main"
+          cat >> "$GITHUB_STEP_SUMMARY" <<EOF
+          ## Manual pull request handoff
+
+          The release branch was generated from the exact dev source commit ${SOURCE_SHA} and pushed to GitHub.
+
+          - **Base:** main
+          - **Head:** ${RELEASE_BRANCH}
+          - **Source SHA:** ${SOURCE_SHA}
+          - **Create the pull request:** [Open the comparison](${compare_url})
+          - **Suggested title:** ${pr_title}
+
+          ### Suggested pull request body
+
           ## Controlled product promotion
 
-          This pull request was generated from the exact dev commit $SOURCE_SHA.
+          This release branch was generated from the exact dev commit ${SOURCE_SHA}.
 
           It contains the complete dev product snapshot plus the generated stable root
           README and release provenance. Review the full code and product documentation
@@ -96,8 +107,3 @@ jobs:
           The stable CI verifies the recorded dev SHA, the projection, documentation
           links, package checks, and marketplace preflight before merge.
           EOF
-          gh pr create \
-            --base main \
-            --head "$RELEASE_BRANCH" \
-            --title "Promote $RELEASE_VERSION product snapshot to main" \
-            --body-file "$body_file"

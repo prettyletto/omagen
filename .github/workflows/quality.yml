@@ -69,6 +69,9 @@ jobs:
       - name: Validate relative links
         run: python3 scripts/check-doc-links.py
 
+      - name: Test product promotion handoff
+        run: python3 scripts/test-product-docs-workflow.py
+
       - name: Validate canonical product documentation source
         if: github.base_ref == 'dev' || github.ref == 'refs/heads/dev'
         run: python3 scripts/promote-product-docs.py --check-source
