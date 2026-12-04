@@ -63,7 +63,10 @@ recover_active_session() {
 
     printf 'Recovering the active Omagen session before removal...\n'
     "$RUNTIME_BIN" session recover || die "active session recovery failed; no plugin or state was removed"
-    path_exists "$active_marker" && die "active session remains after recovery; no plugin or state was removed"
+    if path_exists "$active_marker"; then
+        die "active session remains after recovery; no plugin or state was removed"
+    fi
+    return 0
 }
 
 cleanup_inactive_state() {
