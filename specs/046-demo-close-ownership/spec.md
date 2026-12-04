@@ -1,8 +1,8 @@
 # Feature Specification: Protect Demo Cleanup Ownership
 
-**Feature Branch**: `codex/issue-46-demo-close-ownership`  
-**GitHub Issue**: [#46 — Validate Demo directory ownership before Close cleanup](https://github.com/prettyletto/omagen/issues/46)  
-**Created**: 2026-11-30  
+**Feature Branch**: `codex/issue-46-demo-close-ownership`
+**GitHub Issue**: [#46 — Validate Demo directory ownership before Close cleanup](https://github.com/prettyletto/omagen/issues/46)
+**Created**: 2026-11-30
 **Status**: Approved for implementation under user-delegated SDD decisions
 
 ## Clarifications

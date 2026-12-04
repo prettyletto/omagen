@@ -8,12 +8,12 @@
 
 ## Technical Context
 
-**Language/Version**: Go 1.26.6 per `backend/go.mod`.  
-**Dependencies**: Go standard library `os.Root`; no new module dependency.  
-**Storage**: `demo-state.json` and `demo-scene` under the selected session directory, including legacy session locations.  
-**Testing**: Focused Demo tests, all Go tests, race tests, vet, bundled backend provenance, and the repository gate.  
-**Target Platform**: Linux/Omarchy.  
-**Constraints**: Preserve the Demo CLI command, successful JSON response, stderr/exit behavior, no-state no-op, and close/workspace ordering. Do not alter issue #47 policy or unrelated cleanup.  
+**Language/Version**: Go 1.26.6 per `backend/go.mod`.
+**Dependencies**: Go standard library `os.Root`; no new module dependency.
+**Storage**: `demo-state.json` and `demo-scene` under the selected session directory, including legacy session locations.
+**Testing**: Focused Demo tests, all Go tests, race tests, vet, bundled backend provenance, and the repository gate.
+**Target Platform**: Linux/Omarchy.
+**Constraints**: Preserve the Demo CLI command, successful JSON response, stderr/exit behavior, no-state no-op, and close/workspace ordering. Do not alter issue #47 policy or unrelated cleanup.
 **Scope**: Persisted-state Demo Close, its tests, the lifecycle contract note, and the bundled backend artifact.
 
 ## Constitution Check
