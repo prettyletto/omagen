@@ -15,6 +15,12 @@ Read [the private testing guide](../../docs/development/ui-testing.md) for
 staging, the release merge simulation, and known limitations. This skill does
 not replace Go, QML behavior, package, or provenance checks.
 
+For full-bar compatibility changes, follow the guide's monitor-move section:
+use private Omarchy 4.6 / Hyprland 0.57 to verify startup and no forced
+unmapping, then a private pre-0.57 session when available to verify the
+legacy remap pulse. Record an unavailable older runtime as an incomplete live
+check; do not substitute the maintainer's active desktop.
+
 ## Guardrails
 
 - Run the runtime's doctor and inspect the private session before acting. Stage

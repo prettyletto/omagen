@@ -30,6 +30,9 @@ section "Repository"
 section "Architecture routing"
 "$ROOT/scripts/architecture-check.sh"
 
+section "Omarchy 4.6 bar startup compatibility"
+python3 "$ROOT/scripts/test-omarchy-46-bar-startup.py" || fail "Omarchy 4.6 full-bar startup contract failed"
+
 section "Product documentation projection"
 python3 "$ROOT/scripts/test-product-docs-promotion.py"
 branch="$(git -C "$ROOT" branch --show-current 2>/dev/null || true)"
@@ -149,6 +152,8 @@ required=(
     "Omagen.qml"
     "OmagenBarWidget.qml"
     "OmagenBar.qml"
+    "bar/MonitorMovePolicy.js"
+    "bar/MonitorMoveGuard.qml"
     "NativeBarClone.qml"
     "WorkspacePresentation.qml"
     "BarModel.js"
@@ -202,6 +207,8 @@ required=(
     "qml/components/ShellRangeField.qml"
     "qml/components/BarDockControls.qml"
     "qml/components/BarWorkspaceControls.qml"
+    "qml/tests/tst_OmarchyMoveCompatibility.qml"
+    "scripts/test-omarchy-46-bar-startup.py"
 )
 for relative in "${required[@]}"; do
     [[ -e "$ROOT/$relative" ]] || fail "missing required file: $relative"
