@@ -83,7 +83,7 @@ PanelWindow {
     // NativeBarClone loader. Do not instantiate the replacement preset here
     // as a second PanelWindow; hiding this surface alone is insufficient
     // because NativeBarPreset contains its own native PanelWindow variants.
-    visible: !remapGuard.remapping && !(bar && bar.nativeDefaultClone === true)
+    visible: !monitorMoveGuard.remapping && !(bar && bar.nativeDefaultClone === true)
     color: "transparent"
     surfaceFormat.opaque: false
     // A replacement bar still occupies the native bar's exclusive zone.
@@ -126,7 +126,11 @@ PanelWindow {
         : surfaceWidth
     implicitHeight: surfaceHeight
 
-    ScreenMoveRemap { id: remapGuard; window: panel }
+    Bar.MonitorMoveGuard {
+        id: monitorMoveGuard
+        active: panel.bar ? panel.bar.legacyMonitorRemapEnabled === true : false
+        window: panel
+    }
 
     HoverHandler {
         id: hostHover

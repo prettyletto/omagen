@@ -43,6 +43,21 @@ The private runtime provides isolation for trusted development fixtures; it is
 not a security sandbox for untrusted code. Its private environment and service
 configuration must be checked for each run.
 
+## Full bar and monitor-move compatibility
+
+When changing `pretty.omagen.bar`, test the release-specific host contract in
+private Omarchy sessions. For the 4.6 / Hyprland 0.57 path, confirm the full
+bar starts without the removed `ScreenMoveRemap` type error, inspect layers to
+verify Omagen's selected bar is active, and move a private monitor to confirm
+the surface follows without a forced unmap/remap pulse. For a supported
+pre-0.57 session, confirm a valid `hyprctl version -j` result enables the
+local remap guard and a monitor-origin change receives the old 200 ms settle
+and 50 ms remap pulse. If the pre-0.57 environment is unavailable, record
+that gap; the QML version-policy tests do not replace that compositor check.
+Never use the maintainer's current desktop to test either version. Applying a
+verified fix to that session is a separate deployment step and must happen
+only after private tests and repository gates pass.
+
 ## Local release merge simulation
 
 Use a disposable clone rather than modifying a working checkout or remote refs.

@@ -7,6 +7,7 @@ import QtQuick.Layouts
 import qs.Commons
 import qs.Ui
 import "BarModel.js" as BarModel
+import "bar" as Bar
 import "qml/services" as Services
 
 Item {
@@ -32,6 +33,7 @@ Item {
   // popup machinery, while the parent may replace exactly one widget.
   property bool workspaceOverrideEnabled: false
   property var workspaceSpecOverride: ({})
+  property bool legacyMonitorRemapEnabled: false
   // The Default clone keeps the native clock item and interaction contract,
   // while this value selects an optional Omagen visual face over it.
   property string clockStyle: "native"
@@ -1031,11 +1033,12 @@ Item {
     // reveal has to rebuild them — new surface, re-shaped glyphs, re-uploaded
     // textures — which measures ~150ms against ~20ms to tear down. Parking
     // keeps the surface alive, so showing is only a margin change.
-    visible: !remapGuard.remapping
+    visible: !monitorMoveGuard.remapping
     exclusionMode: root.barHidden ? ExclusionMode.Ignore : ExclusionMode.Auto
 
-    ScreenMoveRemap {
-      id: remapGuard
+    Bar.MonitorMoveGuard {
+      id: monitorMoveGuard
+      active: root.legacyMonitorRemapEnabled
       window: barWindow
     }
 
