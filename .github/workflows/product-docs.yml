@@ -8,14 +8,12 @@ on:
         required: true
         type: string
       release_version:
-        description: Release version to promote, for example v2.0.4
+        description: Release version to promote, for example v2.0.5
         required: true
-        default: v2.0.4
         type: string
       release_branch:
         description: New generated branch name
         required: true
-        default: release/v2.0.4
         type: string
 
 permissions:

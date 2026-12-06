@@ -193,6 +193,7 @@ historical examples explicitly labeled **made with Omagen v1**.
 | [Demo materials](demos/README.md) | Product walkthroughs and the capture plan for v2. |
 | [Asset catalog](assets/README.md) | Screenshots, recordings, examples, and provenance notes. |
 | [Asset checklist](ASSET-CHECKLIST.md) | Evidence still required before stable release. |
+| [v2.0.5 release notes](release-notes/v2.0.5.md) | Omarchy 4.6 compatibility, upgrade steps, and recovery. |
 | [v2.0.0 release notes](release-notes/v2.0.0.md) | Release scope, upgrade notes, limitations, and verification status. |
 
 For implementation contracts, contributor setup, compatibility evidence, and

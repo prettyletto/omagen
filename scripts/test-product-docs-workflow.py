@@ -10,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/product-docs.yml"
-QUALITY = ROOT / ".github/workflows/quality.yml"
+QUALITY = ROOT / ".github/workflows/verify-bundled-backend.yml"
 RUNBOOK = ROOT / "docs/development/release-process.md"
 
 
@@ -49,8 +49,8 @@ def main() -> int:
         "promotion must retain exact-source validation",
     )
     require(
-        "default: v2.0.4" in workflow and "default: release/v2.0.4" in workflow,
-        "promotion defaults must match the forward package version",
+        "default:" not in workflow,
+        "promotion must ask for an explicit release version and branch",
     )
     require(
         re.search(r'git push origin "HEAD:\$RELEASE_BRANCH"', workflow) is not None,

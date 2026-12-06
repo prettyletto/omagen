@@ -6,6 +6,7 @@ __pycache__/
 *.pyc
 
 # Go build artifacts
+/build/dev/
 *.exe
 *.test
 *.out

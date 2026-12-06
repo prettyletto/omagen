@@ -28,6 +28,10 @@ def main() -> int:
         print(f"Missing or malformed release provenance: {exc}", file=sys.stderr)
         return 1
 
+    if not isinstance(data, dict):
+        print("Release provenance must be a JSON object", file=sys.stderr)
+        return 1
+
     source_sha = data.get("sourceSha")
     if data.get("schemaVersion") != 1 or data.get("policyVersion") != "product-docs-projection-v1":
         print("Unsupported release provenance policy", file=sys.stderr)
@@ -62,6 +66,18 @@ def main() -> int:
     if result.returncode != 0:
         print("Release head does not contain the recorded dev source commit", file=sys.stderr)
         return 1
+    # The projection may change only these two generated files. Check the
+    # tested merge tree too, so main-side changes cannot bypass this boundary.
+    result = subprocess.run(
+        ["git", "diff", "--exit-code", "--name-only", source_sha, args.head_sha,
+         "--", ".", ":(exclude)README.md", ":(exclude).github/release-provenance.json"],
+        cwd=root,
+        check=False,
+    )
+    if result.returncode != 0:
+        print("Release tree differs from the reviewed dev package outside the generated files", file=sys.stderr)
+        return 1
+
     print(f"Main promotion provenance: PASS (dev {source_sha})")
     return 0
 

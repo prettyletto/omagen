@@ -71,12 +71,12 @@ can look obsolete while still protecting user state.
 
 ## Bundled backend provenance
 
-The runtime binary is intentionally checked into the plugin because users do
-not need Go installed to use Omagen. It must be produced from the reviewed
-backend sources with the canonical builder:
+The two bundled executables let users install Omagen without Go. Development
+builds and development installs use the ignored `build/dev/bin/` directory.
+When the backend source is ready to ship, build and verify the finalized package:
 
 ~~~sh
-./scripts/build-backend.sh
+./scripts/build-backend.sh --release
 ./scripts/verify-bundled-backend.sh
 ~~~
 
@@ -86,10 +86,11 @@ the exact Go toolchain declared by <code>backend/go.mod</code>, the Linux
 the Go <code>nodwarf5</code> experiment used by that pinned toolchain,
 <code>-trimpath</code>, disabled VCS stamping, a cleared Go build ID, and
 read-only module resolution. The verifier rebuilds into a temporary directory
-and compares the result byte-for-byte with <code>bin/omagen</code>.
+and compares both executables byte-for-byte against the tracked files in `bin/`.
 
-The same verifier runs on pull requests targeting `dev` or `main`, and on
-pushes to those protected branches. A binary change without a matching source
+Set `OMAGEN_VERIFY_RELEASE_BINARIES=1` when running the local gate against a
+finalized package. CI sets it for `dev` and `main` pull requests and pushes,
+and for release tags. A binary change without a matching source
 build fails the check. Candidate and stable commits also receive the
 marketplace-preflight report described in [the release process](development/release-process.md).
 

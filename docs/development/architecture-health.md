@@ -23,7 +23,7 @@ those checks.
 | Prior finding | Status | Current evidence |
 | --- | --- | --- |
 | Unused CLI helpers, tracked bytecode, and QML tests in installed payload | Resolved | Current source no longer contains the helpers or tracked bytecode; `install.sh` and its package test exclude `qml/tests/`. |
-| QML behavior tests absent from hosted CI | Resolved | `quality.yml` runs the 11 files in `qml/tests/` on pushes and pull requests to `dev` and `main`. |
+| QML behavior tests absent from hosted CI | Resolved | `verify-bundled-backend.yml` runs the 11 files in `qml/tests/` on pushes and pull requests to `dev` and `main`. |
 | Documentation indexes disagree about active plans | Resolved | `docs/README.md` and `docs/plans/README.md` both say no active plans are listed. |
 | Preview detached-work timing observation | Resolved as a test-only timing adjustment; historical | Commit `0922370` widened a timing assertion. It changed a test, not product behavior, and does not prove a Preview defect. |
 | Demo cleanup ownership | Resolved in selected source; tracker remains open | Commit `bed2993` and approved spec [#046](../../specs/046-demo-close-ownership/spec.md) add safe path ownership checks; GitHub [issue #46](https://github.com/prettyletto/omagen/issues/46) remains open. |
@@ -32,7 +32,7 @@ those checks.
 | Architecture refactor/test opportunities | Remaining or uncertain; exploratory | The sections below distinguish concrete evidence from ideas that need a separate issue and approved specification before implementation. |
 
 The local `scripts/v1-check.sh` gate runs `qmllint` syntax checks when
-available; it does not run the QML behavior suite. Hosted `quality.yml` uses
+available; it does not run the QML behavior suite. Hosted `verify-bundled-backend.yml` uses
 QtTest under Xvfb. At this snapshot the QML suite contains 11 files. The
 original audit's seven-file count and the issue's earlier 13-file count refer
 to other snapshots.
@@ -364,7 +364,7 @@ This refresh verified the selected `origin/dev` snapshot at
 - `scripts/architecture-check.sh`: passed with three size warnings, listed
   below.
 - Documentation link and context-integrity checks: passed.
-- `.github/workflows/quality.yml` runs the 11 QML behavior-test files under
+- `.github/workflows/verify-bundled-backend.yml` runs the 11 QML behavior-test files under
   QtTest and Xvfb on `dev` and `main` pushes and pull requests.
 - Local `scripts/v1-check.sh` runs QML syntax lint with `qmllint` when
   available; it does not invoke `qmltestrunner`.

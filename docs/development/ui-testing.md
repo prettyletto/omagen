@@ -85,7 +85,7 @@ head SHAs, `scripts/promote-product-docs.py --check`, documentation link and
 large-file policy checks, marketplace preflight against the `dev` source, the
 full `scripts/v1-check.sh` gate, and the QML behavior suite. Use a temporary
 HOME/XDG state and Qt 6; include the fixture imports used by
-`.github/workflows/quality.yml`. Review a `review-required` preflight result;
+`.github/workflows/verify-bundled-backend.yml`. Review a `review-required` preflight result;
 it is not a blocking failure or a security certification. Local tests do not
 create GitHub attestations, exercise hosted Actions, or replace a reviewed
 stable promotion. Do not push, tag, or publish as part of a local simulation.
