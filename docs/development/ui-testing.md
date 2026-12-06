@@ -39,6 +39,100 @@ Use zsh for commands and retain the exact session ID returned by `start`.
    requires a disposable destination within the private home. Record each
    unavailable step and stop the exact private session in all cleanup paths.
 
+## Reproducible release run entry point
+
+Use `scripts/private-desktop-release-run.zsh --candidate <full-40-character-sha>`
+to create a private desktop and an evidence directory. The command exports the
+selected Git commit, checks the two manifest IDs and entry points, stages the
+products beneath that session's private Omarchy plugin directory, copies only
+repository-owned fixtures, and writes a structured `report.json`. Pass
+`--source-repo <local-checkout>` when the exact candidate commit is stored in
+a different disposable checkout. There is no branch-name or nearby-commit
+fallback. Use `--artifacts <empty-directory>` to choose a durable evidence
+location. The run stops the exact `agent-desktop` session on normal exit, error, or handled signal;
+logs and report artifacts remain in the evidence directory. The current runner
+does not impose per-case timeouts because it does not yet execute lifecycle
+cases. The command exits with status 3 when the report has incomplete or
+blocked required evidence; inspect `report.json` for the exact reasons.
+
+The report deliberately marks Omagen input, native document-portal URI return,
+and lifecycle scenarios incomplete or blocked unless their observable native
+readiness checks pass. A private compositor by itself is not proof that Omarchy
+loaded the staged plugin. Require the private `shell listPlugins` record with
+`pretty.omagen.bar.active == true`, corroborated by private layers and the
+absence of the native fallback. The shared `omarchy-bar` layer name is not
+identity evidence. Control input and Omagen input are separate checks; pointer
+movement does not count as a click. A chooser simulation or direct path does
+not count as a portal URI round-trip.
+
+The private runner records `NoNewPrivs` when available. Do not change this
+policy to make privilege escalation work; privilege-requiring operations may
+be blocked by the runner policy. If document portal FUSE is unavailable, use a
+separate isolated VM/runner with working FUSE for native chooser evidence. The currently
+available Hyprland 0.57.2 runtime cannot satisfy the pre-0.57 matrix cell; that
+cell stays `INCOMPLETE` until tested in its own provisioned private runtime.
+See `scripts/private-desktop/matrix.json` for the required cells and flows.
+
+The keyboard readiness probe focuses a dedicated Foot client, sends a unique
+marker through the private Wayland socket, and checks the exact line read
+from stdin. It then asks the verified private shell PID to summon Omagen.
+The overlay probe summons the first-run runtime prompt, then verifies that a
+private pointer click on its native-mode button closes that prompt and opens
+Omagen Setup. It sends scoped Escape and verifies the Setup layer disappears.
+This covers one visible Omagen pointer transition and Escape; it does not
+establish keyboard navigation, image selection, or chooser behavior.
+
+The release runner now performs a private control click automatically. It
+launches the repository control fixture under the private HOME, derives logical
+monitor extents from the inspected mode and scale, targets the focused fixture
+window center, and saves before/after screenshots and JSON evidence. The
+full-window button makes that center an unambiguous hit target.
+
+The virtual-pointer helper waits for the compositor's pointer capability to
+settle, sends a one-pixel motion prime, then moves to the target before
+pressing and releasing the left button. It keeps the device attached briefly
+after release so the client can process the final event. The prime matters
+when a repeated click starts at the same global cursor position: a newly bound
+wl_pointer enters with unknown local coordinates until it receives motion.
+
+For a manual private pointer control check, open
+`fixtures/private-desktop/click-control.html` in a window launched inside the
+private session. Record its initial visible click count and document title.
+Use `scripts/private-desktop/virtual-pointer-probe.zsh` with the session's
+explicit `XDG_RUNTIME_DIR`, `WAYLAND_DISPLAY`, monitor extents, and the control
+button's absolute coordinates. For example:
+
+```zsh
+scripts/private-desktop/virtual-pointer-probe.zsh \
+  --runtime-dir /private/session/runtime \
+  --wayland-display wayland-1 \
+  --x 640 --y 360 --width 1280 --height 720 \
+  > "$ARTIFACTS/pointer-control.json"
+```
+
+The helper compiles a small libwayland-client program in a temporary directory
+and connects only to that explicit private socket. It exits incomplete when
+the virtual-pointer manager is absent. `SENT` means the absolute motion and
+left press/release requests reached the compositor protocol; it does not by
+itself prove a click. Record the observed before/after count and matching page
+titles in `$ARTIFACTS/pointer-fixture.json`, then rerun report generation. The
+report marks the control `PASS` only when both probe evidence and the changed
+visible count/title agree. Motion without a changed click target remains
+`INCOMPLETE`. After the control browser is closed by exact PID, the runner
+targets the runtime prompt's native-mode button. It records the pointer probe
+and layer snapshots, and reports Omagen pointer readiness only when the
+advanced-runtime layer disappears, the Omagen Setup layer appears, and Escape
+closes Setup. The click point uses the stock 4.6 first-run prompt geometry and
+the private monitor's logical extents; on the default 1280×720 output at scale
+2 it is logical coordinate `(338, 70)`. The runner performs this before any
+dependent flow.
+
+The entry point records both control and Omagen target coordinates, monitor
+scale, window bounds, setup/teardown delays, and before/after screenshots.
+`SENT` still means only that protocol requests were submitted; the control
+passes only when the observed click count and matching document title advance.
+Chooser and lifecycle cases remain listed so missing evidence is visible.
+
 The private runtime provides isolation for trusted development fixtures; it is
 not a security sandbox for untrusted code. Its private environment and service
 configuration must be checked for each run.

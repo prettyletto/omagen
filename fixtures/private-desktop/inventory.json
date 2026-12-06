@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "fixtures": [
+    {
+      "id": "private-input-control",
+      "file": "readiness-control.png",
+      "sha256": "978bae28aeadd97d488f973998e4d405095997972fa4d4aa357e431a67059184",
+      "purpose": "repository-owned synthetic control fixture"
+    },
+    {
+      "id": "private-portal-image",
+      "file": "portal-fixture.png",
+      "sha256": "cdd8567d68f8fd3d6c9354e0661bcb372b9762159c813b18a021ded1294aea05",
+      "purpose": "repository-owned synthetic image chooser fixture"
+    }
+  ]
+}

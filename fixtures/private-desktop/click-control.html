@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Private click control | clicks: 0</title>
+  <style>
+    :root { color-scheme: dark; font: 16px system-ui, sans-serif; }
+    body { width: 100vw; height: 100vh; overflow: hidden; margin: 0; background: #111827; color: #f9fafb; }
+    main { position: fixed; inset: 0; }
+    h1, #count { position: fixed; left: 50%; z-index: 1; transform: translateX(-50%); margin: 0; pointer-events: none; text-align: center; }
+    h1 { top: 34%; font-size: 1.35rem; }
+    #count { top: 62%; font-size: 1rem; }
+    button { position: fixed; inset: 0; width: 100vw; height: 100vh; box-sizing: border-box; border: 8px solid #86efac; border-radius: 1rem; background: #14532d; color: white; font-size: 1.5rem; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <main>
+    <button id="click-target" type="button">Click target</button>
+    <h1>Private pointer click control</h1>
+    <p id="count" aria-live="polite">Clicks: 0</p>
+  </main>
+  <script>
+    let clicks = 0;
+    const count = document.getElementById("count");
+    document.getElementById("click-target").addEventListener("click", () => {
+      clicks += 1;
+      count.textContent = `Clicks: ${clicks}`;
+      document.title = `Private click control | clicks: ${clicks}`;
+    });
+  </script>
+</body>
+</html>

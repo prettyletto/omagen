@@ -32,6 +32,8 @@ section "Architecture routing"
 
 section "Omarchy 4.6 bar startup compatibility"
 python3 "$ROOT/scripts/test-omarchy-46-bar-startup.py" || fail "Omarchy 4.6 full-bar startup contract failed"
+section "Private desktop runner report"
+python3 -m unittest scripts.tests.test_private_desktop_release_run -v || fail "private desktop runner report tests failed"
 
 section "Product documentation projection"
 python3 "$ROOT/scripts/test-product-docs-promotion.py"
@@ -209,6 +211,15 @@ required=(
     "qml/components/BarWorkspaceControls.qml"
     "qml/tests/tst_OmarchyMoveCompatibility.qml"
     "scripts/test-omarchy-46-bar-startup.py"
+    "scripts/private-desktop-release-run.zsh"
+    "scripts/private-desktop/run.py"
+    "scripts/private-desktop/report.py"
+    "scripts/private-desktop/matrix.json"
+    "scripts/private-desktop/control_input_probe.py"
+    "scripts/tests/test_private_desktop_release_run.py"
+    "fixtures/private-desktop/readiness-control.png"
+    "fixtures/private-desktop/portal-fixture.png"
+    "fixtures/private-desktop/inventory.json"
 )
 for relative in "${required[@]}"; do
     [[ -e "$ROOT/$relative" ]] || fail "missing required file: $relative"
