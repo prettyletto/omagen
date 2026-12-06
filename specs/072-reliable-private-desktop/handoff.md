@@ -2,33 +2,36 @@
 
 ## Scope
 
-Issue #72 adds a private test runner for the bar, overlay, and release
-workflows. The maintainer approved the specification on 2026-12-06.
-Product packages, Go and QML behavior, and user desktop configuration were
-preserved.
+Issue #72 adds deterministic private release-run evidence for the full bar,
+Omagen setup overlay, and input readiness. The approved specification is the
+source of scope. This change updates runner tooling, evidence tests, and the
+testing guide; it does not change Omagen product QML or the maintainer's live
+desktop.
 
 ## Validation
 
-- Nine focused Python tests, zsh syntax, and the staged whitespace check
-  passed. The full local package gate passed with
-  `PATH=/usr/lib/qt6/bin:$PATH GOCACHE=/tmp/omagen-gocache ./scripts/v1-check.sh`.
-  The older default Qt lint executable failed on an existing test file.
-- Local release projection and merge provenance passed from exact dev
-  `fd18440a5e98fa87db0717946ec05decab23aa7f` and main
-  `1850265247a8b522332dbf907c09e983402cb0b0`. The runner used the
-  disposable merged commit `330f6cdcedcdc7c934c898ea489a35e1ab90f308`.
-- Private Omarchy 4.6 / Hyprland 0.57.2 reported the correct active bar
-  and inactive native fallback. Foot received the exact keyboard marker.
-  The actual Omagen setup layer appeared on summon and disappeared after
-  private Escape. The exact session stopped and preserved its evidence
-  under `/tmp/omagen-72-overlay-check-3/`.
+- Seven focused private input tests pass, including movement-versus-click,
+  exact fixture-browser cleanup, and Omagen prompt-to-Setup layer transition.
+- `python3 -m py_compile`, `zsh -n`, and `git diff --check` pass.
+- `PATH=/usr/lib/qt6/bin:$PATH GOCACHE=/tmp/omagen-gocache ./scripts/v1-check.sh`
+  passes, including Go normal/race tests, vet, bundled-backend provenance,
+  CLI smoke tests, package checks, and Omarchy 4.6 bar startup compatibility.
+  QML lint emits existing unresolved Omarchy import/type warnings; the gate
+  accepts them and completes successfully.
+- Local merged candidate `330f6cdcedcdc7c934c898ea489a35e1ab90f308` was run
+  through `/tmp/omagen-72-full-private-run-20261206-final3/report.json`.
+  Private Omarchy 4.6 / Hyprland 0.57.2 verified the active Omagen full bar,
+  exact keyboard marker, control click count change, Omagen native-mode button
+  transition into Setup, and Escape closure. The control Chromium process was
+  stopped by its verified PID. Exact private session
+  `session-1796573110-450048` stopped successfully and preserved its artifacts.
 
 ## Remaining evidence and implementation
 
-The report and default command remain incomplete. No pointer injector has a
-passing click fixture. The mount failed with `Operation not permitted` and
-the runner recorded `NoNewPrivs=1`. The native chooser URI was not observed.
-A FUSE-capable private runtime and a separate pre-0.57 runtime are needed
-for the remaining integration checks. The lifecycle case list is reported,
-but automated execution and per-case timeouts of those flows are still open.
-Keep #72 open until those requirements are implemented and verified.
+The full release report is correctly `INCOMPLETE`. The private document portal
+FUSE mount fails with `Operation not permitted` while the session records
+`NoNewPrivs=1`; the actual chooser URI round-trip therefore remains blocked.
+The six lifecycle scenarios are still not executed by the runner, and the
+pre-0.57 matrix cell needs a separate provisioned private runtime. Do not mark
+the issue or release rehearsal complete until those checks are implemented
+and pass, or their approved alternative is recorded.

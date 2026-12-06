@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-05
 
-**Status**: Draft — ready for maintainer review; implementation approval pending
+**Status**: Approved for implementation by maintainer on 2026-12-06
 
 **Input**: GitHub issue #72, “Make Omagen private desktop release runs reproducible,” and maintainer direction to use a real private desktop counterpart, stock private configuration, synthetic fixtures, explicit readiness gates, and per-case cleanup.
 

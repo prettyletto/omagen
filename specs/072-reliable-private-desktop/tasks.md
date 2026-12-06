@@ -48,13 +48,13 @@
 ### Tests for User Story 2
 
 - [ ] T012 [P] [US2] Add keyboard control/Omagen and focus diagnostic tests in `scripts/tests/test_private_desktop_input_readiness.py`.
-- [ ] T013 [P] [US2] Add pointer move-versus-click fixture tests in `scripts/tests/test_private_desktop_input_readiness.py`; movement without click effect must fail readiness.
+- [x] T013 [P] [US2] Add pointer move-versus-click fixture tests in `scripts/tests/test_private_desktop_input_readiness.py`; movement without click effect must fail readiness.
 - [ ] T014 [P] [US2] Add native/fallback portal-result and blocked-flow tests in `scripts/tests/test_private_desktop_portal_readiness.py`.
 
 ### Implementation for User Story 2
 
 - [x] T015 [US2] Implement session-scoped keyboard probes with visible expected-state checks on control then Omagen in `scripts/private-desktop/`.
-- [ ] T016 [US2] Implement reviewed session-scoped pointer probe and require an isolated click fixture before pointer-driven flows in `scripts/private-desktop/`.
+- [x] T016 [US2] Implement reviewed session-scoped pointer probe and require an isolated click fixture before pointer-driven flows in `scripts/private-desktop/`.
 - [ ] T017 [US2] Implement real Omagen chooser/document portal URI readiness and successful fixture loading; document FUSE and isolated FUSE-capable VM/runner path in `scripts/private-desktop/` and `specs/072-reliable-private-desktop/quickstart.md`.
 - [ ] T018 [US2] Gate dependent setup and image flows in `scripts/private-desktop-release-run.zsh`; direct URI or mocked chooser evidence remains fallback-only.
 

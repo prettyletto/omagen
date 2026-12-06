@@ -76,13 +76,62 @@ See `scripts/private-desktop/matrix.json` for the required cells and flows.
 The keyboard readiness probe focuses a dedicated Foot client, sends a unique
 marker through the private Wayland socket, and checks the exact line read
 from stdin. It then asks the verified private shell PID to summon Omagen.
-The probe records the setup layer before sending delayed Escape and checks
-that the same layer disappears. This establishes Escape delivery, with no
-claim about Tab navigation, pointer clicks, or choosing an image.
+The overlay probe summons the first-run runtime prompt, then verifies that a
+private pointer click on its native-mode button closes that prompt and opens
+Omagen Setup. It sends scoped Escape and verifies the Setup layer disappears.
+This covers one visible Omagen pointer transition and Escape; it does not
+establish keyboard navigation, image selection, or chooser behavior.
 
-This entry point currently runs startup and the keyboard probes. The pointer,
-chooser, and lifecycle cases are listed in the report so missing evidence is
-visible. Native executions of those cases still need to be added.
+The release runner now performs a private control click automatically. It
+launches the repository control fixture under the private HOME, derives logical
+monitor extents from the inspected mode and scale, targets the focused fixture
+window center, and saves before/after screenshots and JSON evidence. The
+full-window button makes that center an unambiguous hit target.
+
+The virtual-pointer helper waits for the compositor's pointer capability to
+settle, sends a one-pixel motion prime, then moves to the target before
+pressing and releasing the left button. It keeps the device attached briefly
+after release so the client can process the final event. The prime matters
+when a repeated click starts at the same global cursor position: a newly bound
+wl_pointer enters with unknown local coordinates until it receives motion.
+
+For a manual private pointer control check, open
+`fixtures/private-desktop/click-control.html` in a window launched inside the
+private session. Record its initial visible click count and document title.
+Use `scripts/private-desktop/virtual-pointer-probe.zsh` with the session's
+explicit `XDG_RUNTIME_DIR`, `WAYLAND_DISPLAY`, monitor extents, and the control
+button's absolute coordinates. For example:
+
+```zsh
+scripts/private-desktop/virtual-pointer-probe.zsh \
+  --runtime-dir /private/session/runtime \
+  --wayland-display wayland-1 \
+  --x 640 --y 360 --width 1280 --height 720 \
+  > "$ARTIFACTS/pointer-control.json"
+```
+
+The helper compiles a small libwayland-client program in a temporary directory
+and connects only to that explicit private socket. It exits incomplete when
+the virtual-pointer manager is absent. `SENT` means the absolute motion and
+left press/release requests reached the compositor protocol; it does not by
+itself prove a click. Record the observed before/after count and matching page
+titles in `$ARTIFACTS/pointer-fixture.json`, then rerun report generation. The
+report marks the control `PASS` only when both probe evidence and the changed
+visible count/title agree. Motion without a changed click target remains
+`INCOMPLETE`. After the control browser is closed by exact PID, the runner
+targets the runtime prompt's native-mode button. It records the pointer probe
+and layer snapshots, and reports Omagen pointer readiness only when the
+advanced-runtime layer disappears, the Omagen Setup layer appears, and Escape
+closes Setup. The click point uses the stock 4.6 first-run prompt geometry and
+the private monitor's logical extents; on the default 1280×720 output at scale
+2 it is logical coordinate `(338, 70)`. The runner performs this before any
+dependent flow.
+
+The entry point records both control and Omagen target coordinates, monitor
+scale, window bounds, setup/teardown delays, and before/after screenshots.
+`SENT` still means only that protocol requests were submitted; the control
+passes only when the observed click count and matching document title advance.
+Chooser and lifecycle cases remain listed so missing evidence is visible.
 
 The private runtime provides isolation for trusted development fixtures; it is
 not a security sandbox for untrusted code. Its private environment and service

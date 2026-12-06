@@ -160,12 +160,23 @@ if [[ -x "$quickshell_bin" && -f /usr/share/omarchy/shell/shell.qml ]]; then
     fi
   fi
   if [[ -f "$artifacts/keyboard-control.json" && -f "$artifacts/identity.json" ]]; then
+    # Prove and close the control browser before exercising pointer input on
+    # Omagen; otherwise the fixture can remain focused and hide UI failures.
+    "$PYTHON" "$ROOT/scripts/private-desktop/run.py" pointer \
+      --root "$ROOT" --artifacts "$artifacts" >"$artifacts/pointer-command.log" 2>&1 || true
     "$PYTHON" "$ROOT/scripts/private-desktop/run.py" overlay \
       --root "$ROOT" --artifacts "$artifacts" >"$artifacts/overlay-command.log" 2>&1 || true
   fi
   agent-desktop screenshot "$session_id" "$artifacts/private-desktop.png" >"$artifacts/screenshot.log" 2>&1 || true
 else
   print 'Quickshell/stock Omarchy shell unavailable; plugin identity remains incomplete.' >"$artifacts/private-shell-launch.log"
+fi
+
+# Keep the control probe useful when shell startup is unavailable; otherwise
+# it is run before the Omagen overlay above so focus and cleanup are ordered.
+if [[ ! -f "$artifacts/pointer-control.json" ]]; then
+  "$PYTHON" "$ROOT/scripts/private-desktop/run.py" pointer \
+    --root "$ROOT" --artifacts "$artifacts" >"$artifacts/pointer-command.log" 2>&1 || true
 fi
 
 write_report || report_status=$?

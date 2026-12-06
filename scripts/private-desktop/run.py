@@ -15,8 +15,18 @@ import sys
 import tarfile
 import time
 from datetime import datetime, timezone
+from typing import Any
 
-from report import REQUIRED_CASES, control_input_evidence, overlay_layer_evidence, overall_status, plugin_identity, result
+from report import (
+    REQUIRED_CASES,
+    control_input_evidence,
+    omagen_pointer_click_evidence,
+    overlay_layer_evidence,
+    overall_status,
+    plugin_identity,
+    pointer_click_evidence,
+    result,
+)
 
 
 def run(*args: str, cwd: Path | None = None) -> str:
@@ -118,6 +128,10 @@ def stage(args: argparse.Namespace) -> None:
         fixture_hashes[fixture.name] = sha256(target)
         if fixture_hashes[fixture.name] != expected[fixture.name]:
             raise ValueError(f"fixture hash mismatch: {fixture.name}")
+    control_fixture = root / "fixtures/private-desktop/click-control.html"
+    control_target = fixture_dir / control_fixture.name
+    shutil.copyfile(control_fixture, control_target)
+    fixture_hashes[control_fixture.name] = sha256(control_target)
     shutil.copy2(inventory_path, fixture_dir / "inventory.json")
     (artifacts / "stage.json").write_text(json.dumps({
         "candidate_sha": args.candidate, "candidate_source_repo": str(source_repo),
@@ -152,6 +166,13 @@ def report(args: argparse.Namespace) -> None:
     keyboard_path = artifacts / "keyboard-control.json"
     keyboard_data = json.loads(keyboard_path.read_text()) if keyboard_path.exists() else None
     keyboard_result = control_input_evidence(keyboard_data)
+    pointer_path = artifacts / "pointer-control.json"
+    pointer_fixture_path = artifacts / "pointer-fixture.json"
+    pointer_data = json.loads(pointer_path.read_text()) if pointer_path.exists() else None
+    pointer_fixture_data = json.loads(pointer_fixture_path.read_text()) if pointer_fixture_path.exists() else None
+    pointer_result = pointer_click_evidence(pointer_data, pointer_fixture_data)
+    pointer_omagen_path = artifacts / "pointer-omagen-readiness.json"
+    pointer_omagen_data = json.loads(pointer_omagen_path.read_text()) if pointer_omagen_path.exists() else None
     identity_path = artifacts / "identity.json"
     identity_data = json.loads(identity_path.read_text()) if identity_path.exists() else None
     shell_logs = sorted(artifacts.glob("app-*.log"))
@@ -205,8 +226,15 @@ def report(args: argparse.Namespace) -> None:
             result("keyboard-omagen", overlay_data.get("status", "INCOMPLETE") if overlay_data else "INCOMPLETE",
                    overlay_data.get("reason", "private overlay summon and Escape evidence unavailable") if overlay_data else "private overlay summon and Escape evidence unavailable",
                    **({k: v for k, v in overlay_data.items() if k not in {"status", "reason"}} if overlay_data else {})),
-            result("pointer-control-click", "INCOMPLETE", "no reviewed injector has passed an isolated click fixture"),
-            result("pointer-omagen-click", "BLOCKED", "pointer-driven flows require a proven private click fixture"),
+            result("pointer-control-click", pointer_result["status"], pointer_result["reason"],
+                   probe_file=str(pointer_path) if pointer_data else None,
+                   fixture_file=str(pointer_fixture_path) if pointer_fixture_data else None,
+                   **{key: value for key, value in pointer_result.items() if key not in {"status", "reason"}}),
+            result("pointer-omagen-click",
+                   pointer_omagen_data.get("status", "INCOMPLETE") if pointer_omagen_data else "INCOMPLETE",
+                   pointer_omagen_data.get("reason", "private Omagen pointer transition was not recorded") if pointer_omagen_data else "private Omagen pointer transition was not recorded",
+                   evidence_file=str(pointer_omagen_path) if pointer_omagen_data else None,
+                   **({k: v for k, v in pointer_omagen_data.items() if k not in {"status", "reason"}} if pointer_omagen_data else {})),
             result("portal-fuse", "BLOCKED" if fuse_denied else "INCOMPLETE",
                    "private document portal FUSE mount failed with Operation not permitted" if fuse_denied else "no private portal FUSE result recorded",
                    log_files=[str(p) for p in shell_logs]),
@@ -315,6 +343,7 @@ def private_shell_identity(args: argparse.Namespace) -> None:
 
 def overlay_readiness(args: argparse.Namespace) -> None:
     """Exercise real shell summon and Escape against the verified private shell."""
+    root = args.root.resolve()
     identity = json.loads((args.artifacts / "identity.json").read_text())
     control = json.loads((args.artifacts / "keyboard-control.json").read_text())
     pid = int(identity["evidence"]["pid"])
@@ -370,6 +399,80 @@ def overlay_readiness(args: argparse.Namespace) -> None:
     summoned = layers("summoned")
     subprocess.run(["agent-desktop", "screenshot", session["id"], str(args.artifacts / "overlay-summoned.png")],
                    check=True, capture_output=True, text=True)
+
+    control_probe_path = args.artifacts / "pointer-control.json"
+    control_fixture_path = args.artifacts / "pointer-fixture.json"
+    control_probe = json.loads(control_probe_path.read_text()) if control_probe_path.exists() else None
+    control_fixture = json.loads(control_fixture_path.read_text()) if control_fixture_path.exists() else None
+    pointer_control = pointer_click_evidence(control_probe, control_fixture)
+    omagen_probe: dict[str, Any] = {"status": "INCOMPLETE", "reason": "Omagen pointer action not attempted"}
+    after_pointer: dict[str, Any] = json.loads(summoned.read_text())
+    if pointer_control.get("status") == "PASS":
+        monitors = json.loads(run("agent-desktop", "inspect", session["id"], "monitors"))
+        if isinstance(monitors, dict):
+            monitors = list(monitors.values())
+        if not isinstance(monitors, list) or len(monitors) != 1:
+            omagen_probe["reason"] = "Omagen pointer action requires one inspectable private monitor"
+        else:
+            monitor = monitors[0]
+            width, height, scale = monitor.get("width"), monitor.get("height"), monitor.get("scale", 1)
+            if not all(isinstance(value, (int, float)) for value in (width, height, scale)) or scale <= 0:
+                omagen_probe["reason"] = "private monitor geometry or scale is unavailable"
+            else:
+                x_extent, y_extent = int(round(width / scale)), int(round(height / scale))
+                # Match AdvancedRuntimeSetupWindow's centered card and close
+                # button geometry under the isolated stock style scale.
+                card_width = min(620, x_extent - 48)
+                card_height = min(540, y_extent - 48)
+                # On the stock 4.6 shell the compact RowLayout keeps the
+                # 36px close button at the title row's measured end, around
+                # the horizontal midpoint (+ half the button width).
+                target_x = int(round(x_extent / 2 + 18))
+                target_y = int(round((y_extent - card_height) / 2 + 28 + 18))
+                probe_script = root / "scripts/private-desktop/virtual-pointer-probe.zsh"
+                helper_env = {"HOME": session["home"], "PATH": "/usr/local/bin:/usr/bin:/bin", "TMPDIR": "/tmp"}
+                completed = subprocess.run(
+                    ["/usr/bin/zsh", str(probe_script), "--runtime-dir", session["runtime"],
+                     "--wayland-display", session["wayland_display"], "--x", str(target_x),
+                     "--y", str(target_y), "--width", str(x_extent), "--height", str(y_extent)],
+                    cwd=root, env=helper_env, capture_output=True, text=True, timeout=20,
+                )
+                (args.artifacts / "pointer-omagen-probe.log").write_text(completed.stdout + completed.stderr)
+                try:
+                    parsed = next(json.loads(line) for line in reversed(completed.stdout.splitlines())
+                                  if line.strip().startswith("{"))
+                    if isinstance(parsed, dict):
+                        omagen_probe = parsed
+                except (StopIteration, json.JSONDecodeError):
+                    omagen_probe = {"status": "INCOMPLETE", "reason": "virtual-pointer helper returned no JSON evidence"}
+                omagen_probe.update({
+                    "exit_code": completed.returncode,
+                    "target": {"x": target_x, "y": target_y, "x_extent": x_extent,
+                               "y_extent": y_extent, "monitor_scale": scale},
+                    "target_layer": "omagen-advanced-runtime-setup",
+                    "target_action": "click Keep native header button",
+                })
+                if completed.returncode != 0:
+                    omagen_probe.update({"status": "INCOMPLETE", "reason": "private virtual-pointer helper failed"})
+                deadline = time.monotonic() + 5
+                while time.monotonic() < deadline:
+                    after_pointer = json.loads(subprocess.check_output(
+                        ["agent-desktop", "inspect", session["id"], "layers"], text=True))
+                    layers_for_pid = [layer for output in after_pointer.values()
+                                      for level in output.get("levels", {}).values() for layer in level
+                                      if isinstance(layer, dict) and str(layer.get("pid")) == str(pid)]
+                    has_advanced = any(item.get("namespace") == "omagen-advanced-runtime-setup" for item in layers_for_pid)
+                    has_setup = any(item.get("namespace") == "omagen-setup" for item in layers_for_pid)
+                    if not has_advanced and has_setup:
+                        break
+                    time.sleep(0.25)
+                (args.artifacts / "overlay-pointer-click-layers.json").write_text(json.dumps(after_pointer, indent=2) + "\n")
+                subprocess.run(["agent-desktop", "screenshot", session["id"],
+                                str(args.artifacts / "overlay-pointer-click.png")],
+                               check=True, capture_output=True, text=True)
+    else:
+        omagen_probe = {"status": "BLOCKED", "reason": "private control click did not pass", "control": pointer_control}
+
     wtype = shutil.which("wtype")
     if not wtype:
         raise RuntimeError("wtype unavailable for scoped private Escape")
@@ -381,12 +484,211 @@ def overlay_readiness(args: argparse.Namespace) -> None:
     evidence.update({"shell_pid": pid, "summon_output": str(args.artifacts / "overlay-summon.txt"),
                      "layer_snapshots": [str(before), str(summoned), str(dismissed)], "escape_sent": True})
     (args.artifacts / "overlay-readiness.json").write_text(json.dumps(evidence, indent=2) + "\n")
+    pointer_evidence = omagen_pointer_click_evidence(
+        control_probe, control_fixture, omagen_probe,
+        json.loads(before.read_text()), json.loads(summoned.read_text()), after_pointer,
+        json.loads(dismissed.read_text()), pid,
+    )
+    pointer_evidence.update({"shell_pid": pid, "probe_file": str(args.artifacts / "pointer-omagen.json"),
+                             "layer_snapshots": [str(before), str(summoned),
+                                                 str(args.artifacts / "overlay-pointer-click-layers.json"), str(dismissed)]})
+    (args.artifacts / "pointer-omagen.json").write_text(json.dumps(omagen_probe, indent=2) + "\n")
+    (args.artifacts / "pointer-omagen-readiness.json").write_text(json.dumps(pointer_evidence, indent=2) + "\n")
+
+
+def pointer_readiness(args: argparse.Namespace) -> None:
+    """Prove a real click on a full-screen private Wayland control fixture."""
+    root, artifacts = args.root.resolve(), args.artifacts.resolve()
+    session = json.loads((artifacts / "session.json").read_text())
+    probe_path = artifacts / "pointer-control.json"
+    fixture_path = artifacts / "pointer-fixture.json"
+    before_screenshot = artifacts / "pointer-before.png"
+    after_screenshot = artifacts / "pointer-after.png"
+    probe: dict[str, Any] = {"status": "INCOMPLETE", "reason": "private pointer probe did not run"}
+    fixture: dict[str, Any] = {
+        "before_count": None, "after_count": None,
+        "before_title": None, "after_title": None,
+        "browser_cleanup": {"status": "NOT_RUN"},
+    }
+    browser_pid: int | None = None
+
+    def save() -> None:
+        probe_path.write_text(json.dumps(probe, indent=2) + "\n")
+        fixture_path.write_text(json.dumps(fixture, indent=2) + "\n")
+
+    try:
+        browser = shutil.which("chromium") or shutil.which("chromium-browser")
+        if not browser:
+            raise RuntimeError("Chromium is unavailable for the private pointer control")
+        control = artifacts / "fixtures/click-control.html"
+        if not control.is_file():
+            raise RuntimeError("staged private click-control fixture is unavailable")
+
+        monitors = json.loads(run("agent-desktop", "inspect", session["id"], "monitors"))
+        if isinstance(monitors, dict):
+            monitors = list(monitors.values())
+        if not isinstance(monitors, list) or len(monitors) != 1:
+            raise RuntimeError("pointer control requires exactly one inspectable private monitor")
+        monitor = monitors[0]
+        width, height, scale = monitor.get("width"), monitor.get("height"), monitor.get("scale", 1)
+        if not all(isinstance(value, (int, float)) for value in (width, height, scale)) or scale <= 0:
+            raise RuntimeError("private monitor geometry or scale is unavailable")
+        x_extent, y_extent = int(round(width / scale)), int(round(height / scale))
+        if x_extent <= 1 or y_extent <= 1:
+            raise RuntimeError("private monitor logical extents are invalid")
+
+        private_home = Path(session["home"])
+        profile = private_home / ".local/state/omagen-pointer-control" / f"chromium-{time.time_ns()}"
+        profile.mkdir(mode=0o700, parents=True, exist_ok=True)
+        browser_env = [
+            "/usr/bin/env", "-i",
+            f"HOME={private_home}", "PATH=/usr/local/bin:/usr/bin:/bin",
+            f"XDG_CONFIG_HOME={private_home / '.config'}",
+            f"XDG_DATA_HOME={private_home / '.local/share'}",
+            f"XDG_CACHE_HOME={private_home / '.cache'}",
+            f"XDG_STATE_HOME={private_home / '.local/state'}",
+            f"XDG_RUNTIME_DIR={session['runtime']}", "XDG_SESSION_TYPE=wayland",
+            f"WAYLAND_DISPLAY={session['wayland_display']}",
+            f"HYPRLAND_INSTANCE_SIGNATURE={session['instance']}",
+            "/usr/bin/dbus-run-session", "--", browser,
+            "--no-sandbox", "--disable-dev-shm-usage", "--password-store=basic", "--ozone-platform=wayland",
+            f"--user-data-dir={profile}", f"--app={control.as_uri()}",
+        ]
+        launched = subprocess.run(
+            ["agent-desktop", "launch", session["id"], "--", *browser_env],
+            capture_output=True, text=True, timeout=15,
+        )
+        (artifacts / "pointer-browser-launch.log").write_text(launched.stdout + launched.stderr)
+        if launched.returncode != 0:
+            raise RuntimeError("private Chromium control launch failed")
+
+        title_pattern = re.compile(r"^Private click control \| clicks: (\d+)(?: - Chromium)?$")
+        window = None
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            clients = json.loads(run("agent-desktop", "inspect", session["id"], "clients"))
+            matches = [client for client in clients if isinstance(client.get("title"), str)
+                       and title_pattern.fullmatch(client["title"])]
+            if (len(matches) == 1 and matches[0].get("visible") is True
+                    and matches[0].get("focusHistoryID") == 0):
+                window = matches[0]
+                break
+            time.sleep(0.25)
+        if window is None:
+            raise RuntimeError("private click-control window did not become the unique focused client")
+        try:
+            candidate_pid = int(window.get("pid"))
+        except (TypeError, ValueError) as exc:
+            raise RuntimeError("private click-control PID is unavailable for exact cleanup") from exc
+        command_line = Path(f"/proc/{candidate_pid}/cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace")
+        if f"--user-data-dir={profile}" not in command_line or f"--app={control.as_uri()}" not in command_line:
+            raise RuntimeError("private click-control PID does not match this run's unique Chromium profile")
+        browser_pid = candidate_pid
+        before_title = window["title"]
+        before_match = title_pattern.fullmatch(before_title)
+        assert before_match is not None
+        before_count = int(before_match.group(1))
+        bounds, size = window.get("at"), window.get("size")
+        if not (isinstance(bounds, list) and len(bounds) == 2
+                and isinstance(size, list) and len(size) == 2):
+            raise RuntimeError("private click-control window bounds are unavailable")
+        target_x = int(round(bounds[0] + size[0] / 2))
+        target_y = int(round(bounds[1] + size[1] / 2))
+        if not (0 <= target_x < x_extent and 0 <= target_y < y_extent):
+            raise RuntimeError("private click-control center is outside the logical monitor extents")
+        subprocess.run(
+            ["agent-desktop", "screenshot", session["id"], str(before_screenshot)],
+            check=True, capture_output=True, text=True, timeout=15,
+        )
+
+        probe_script = root / "scripts/private-desktop/virtual-pointer-probe.zsh"
+        helper_env = {"HOME": str(private_home), "PATH": "/usr/local/bin:/usr/bin:/bin", "TMPDIR": "/tmp"}
+        completed = subprocess.run(
+            ["/usr/bin/zsh", str(probe_script), "--runtime-dir", session["runtime"],
+             "--wayland-display", session["wayland_display"], "--x", str(target_x), "--y", str(target_y),
+             "--width", str(x_extent), "--height", str(y_extent)],
+            cwd=root, env=helper_env, capture_output=True, text=True, timeout=20,
+        )
+        (artifacts / "pointer-probe.log").write_text(completed.stdout + completed.stderr)
+        try:
+            parsed = next(json.loads(line) for line in reversed(completed.stdout.splitlines())
+                          if line.strip().startswith("{"))
+            if isinstance(parsed, dict):
+                probe = parsed
+        except (StopIteration, json.JSONDecodeError):
+            pass
+        probe.update({
+            "exit_code": completed.returncode,
+            "target": {"x": target_x, "y": target_y, "x_extent": x_extent,
+                       "y_extent": y_extent, "monitor_scale": scale},
+            "control_client": {"class": window.get("class"), "pid": window.get("pid"),
+                               "at": bounds, "size": size},
+        })
+        if completed.returncode != 0:
+            probe["status"] = "INCOMPLETE"
+            probe["reason"] = "private virtual-pointer helper failed; see pointer-probe.log"
+
+        after_title, after_count = before_title, before_count
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            clients = json.loads(run("agent-desktop", "inspect", session["id"], "clients"))
+            same = [client for client in clients if client.get("pid") == window.get("pid")
+                    and isinstance(client.get("title"), str)]
+            if len(same) == 1:
+                after_title = same[0]["title"]
+                after_match = title_pattern.fullmatch(after_title)
+                if after_match:
+                    after_count = int(after_match.group(1))
+                    if after_count > before_count:
+                        break
+            time.sleep(0.2)
+        subprocess.run(
+            ["agent-desktop", "screenshot", session["id"], str(after_screenshot)],
+            check=True, capture_output=True, text=True, timeout=15,
+        )
+        fixture = {
+            "before_count": before_count, "after_count": after_count,
+            "before_title": before_title, "after_title": after_title,
+            "window": {"class": window.get("class"), "pid": window.get("pid"),
+                       "at": bounds, "size": size},
+            "target": probe["target"],
+            "screenshots": {"before": str(before_screenshot), "after": str(after_screenshot)},
+        }
+    except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError,
+            subprocess.TimeoutExpired, json.JSONDecodeError, StopIteration) as exc:
+        probe.update({"status": "INCOMPLETE", "reason": str(exc)})
+        fixture.setdefault("reason", str(exc))
+    finally:
+        if browser_pid is not None:
+            try:
+                process = Path(f"/proc/{browser_pid}")
+                if process.exists():
+                    subprocess.run(["agent-desktop", "launch", session["id"], "--",
+                                    "/usr/bin/kill", "-TERM", str(browser_pid)],
+                                   check=True, capture_output=True, text=True, timeout=10)
+                deadline = time.monotonic() + 5
+                while time.monotonic() < deadline:
+                    clients = json.loads(run("agent-desktop", "inspect", session["id"], "clients"))
+                    if not any(str(client.get("pid")) == str(browser_pid) for client in clients):
+                        fixture["browser_cleanup"] = {"status": "PASS", "pid": browser_pid,
+                                                      "method": "SIGTERM to exact fixture Chromium PID"}
+                        break
+                    time.sleep(0.2)
+                else:
+                    fixture["browser_cleanup"] = {"status": "FAIL", "pid": browser_pid,
+                                                  "reason": "fixture Chromium client remained after SIGTERM"}
+            except (OSError, RuntimeError, subprocess.CalledProcessError,
+                    subprocess.TimeoutExpired, json.JSONDecodeError) as exc:
+                fixture["browser_cleanup"] = {"status": "FAIL", "pid": browser_pid, "reason": str(exc)}
+            if fixture["browser_cleanup"].get("status") != "PASS":
+                probe.update({"status": "INCOMPLETE", "reason": "private fixture browser cleanup was not confirmed"})
+    save()
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("stage", "snapshot", "identity", "overlay", "report"):
+    for name in ("stage", "snapshot", "identity", "overlay", "pointer", "report"):
         p = sub.add_parser(name)
         p.add_argument("--root", required=True, type=Path)
         p.add_argument("--artifacts", required=True, type=Path)
@@ -418,6 +720,8 @@ def main() -> None:
         private_shell_identity(args)
     elif args.command == "overlay":
         overlay_readiness(args)
+    elif args.command == "pointer":
+        pointer_readiness(args)
     else:
         report(args)
 

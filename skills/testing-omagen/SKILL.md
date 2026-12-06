@@ -38,8 +38,20 @@ check; do not substitute the maintainer's active desktop.
   Disable host-facing services and use a private D-Bus session.
 - Use only scoped input and inspection for the exact private session. Do not
   use global `ydotool`, the live `scripts/ui-test` helper, broad process kills,
-  or a host desktop fallback. Pointer clicks require a reviewed virtual-pointer
-  implementation and a passing isolated click fixture.
+  or a host desktop fallback. The release runner automatically verifies a
+  private browser click, recording the target geometry and before/after
+  screenshots. Its helper waits for the seat capability, primes pointer motion
+  after re-entry, then checks the visible count and page title. Protocol
+  delivery alone is not a click pass. Pointer clicks require a reviewed virtual-pointer
+  implementation and a passing isolated click fixture. For the control,
+  `scripts/private-desktop/virtual-pointer-probe.zsh` connects only to explicit
+  private runtime/socket arguments; require the visible click count and page
+  title to advance in `fixtures/private-desktop/click-control.html`. Protocol
+  motion or a `SENT` helper result alone is not a click pass. The runner closes
+  the private control browser by its verified PID, then requires the Omagen
+  runtime prompt to close into Setup after a pointer click and the Setup layer
+  to close after Escape. These setup checks do not prove chooser or lifecycle
+  interactions.
 - Use repository-owned image fixtures. Do not inspect the user's Pictures or
   copy user desktop settings into the private home.
 - Treat Apply as a permanent operation within the fixture; run it only in an
