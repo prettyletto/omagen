@@ -71,7 +71,9 @@ separate marketplace page or another updater presents package versions.
 
 ## Required gates
 
-Require the **Release quality gate** check for PRs to `dev` and `main`. It
+The workflow preserves the existing required check names on `dev` and `main`.
+Add **Release quality gate** to branch protection once its first hosted run
+registers the check. The aggregate
 passes only when the QML and docs jobs, the bundled package job, and marketplace
 preflight succeed. Release tags run the same jobs. Candidate tags use the
 `vX.Y.Z-rc.N` format and refer to reviewed `dev` history with package version

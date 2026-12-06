@@ -10,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/product-docs.yml"
-QUALITY = ROOT / ".github/workflows/quality.yml"
+QUALITY = ROOT / ".github/workflows/verify-bundled-backend.yml"
 RUNBOOK = ROOT / "docs/development/release-process.md"
 
 
