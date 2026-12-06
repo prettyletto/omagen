@@ -7,13 +7,15 @@ OUTPUT=''
 POSITIONAL_OUTPUT=''
 OUTPUT_OPTION_SET=false
 REQUIRE_LOCAL_TOOLCHAIN=false
+RELEASE=false
 
 usage() {
     cat <<EOF
-Usage: $0 [--source-root DIR] [--output FILE] [--require-local-toolchain] [OUTPUT]
+Usage: $0 [--source-root DIR] [--output FILE | --release] [--require-local-toolchain] [OUTPUT]
 
 Build both bundled backend executables from the selected source root.
-The output file is bin/omagen; bin/omagen-studio is written alongside it.
+By default, write both executables under build/dev/bin/ in this checkout.
+Use --release to write the finalized package executables under bin/.
 When --require-local-toolchain is set, only an already-installed exact Go
 version from backend/go.mod is accepted and toolchain downloads are disabled.
 EOF
@@ -37,6 +39,10 @@ while (($# > 0)); do
             OUTPUT_OPTION_SET=true
             OUTPUT="$2"
             shift 2
+            ;;
+        --release)
+            RELEASE=true
+            shift
             ;;
         --require-local-toolchain)
             REQUIRE_LOCAL_TOOLCHAIN=true
@@ -66,13 +72,25 @@ fi
 SOURCE_ROOT="$(cd -- "$SOURCE_ROOT" && pwd)"
 [[ -f "$SOURCE_ROOT/backend/go.mod" ]] || fail "backend/go.mod is missing under $SOURCE_ROOT"
 
-if [[ -z "$OUTPUT" ]]; then
+if [[ "$RELEASE" == true ]]; then
+    [[ "$SOURCE_ROOT" == "$SCRIPT_ROOT" && -z "$OUTPUT" ]] || fail "--release requires this checkout and its default package paths"
+    OUTPUT="$SCRIPT_ROOT/bin/omagen"
+elif [[ -z "$OUTPUT" ]]; then
     [[ "$SOURCE_ROOT" == "$SCRIPT_ROOT" ]] || fail "--output is required when --source-root selects another checkout"
-    OUTPUT="$SOURCE_ROOT/bin/omagen"
+    OUTPUT="$SCRIPT_ROOT/build/dev/bin/omagen"
 fi
 
 if [[ "$OUTPUT" != /* ]]; then
     OUTPUT="$SCRIPT_ROOT/$OUTPUT"
+fi
+if [[ "$RELEASE" == false ]]; then
+    for target in "$OUTPUT" "$(dirname -- "$OUTPUT")/omagen-studio"; do
+        resolved="$(realpath -m -- "$target")"
+        for checkout in "$SCRIPT_ROOT" "$SOURCE_ROOT"; do
+            package_dir="$(realpath -m -- "$checkout/bin")"
+            [[ "$resolved" != "$package_dir/"* ]] || fail "writing package binaries requires --release"
+        done
+    done
 fi
 STUDIO_OUTPUT="$(dirname -- "$OUTPUT")/omagen-studio"
 TOOLCHAIN_VERSION="$(awk '$1 == "go" { print $2; exit }' "$SOURCE_ROOT/backend/go.mod")"

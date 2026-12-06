@@ -3,7 +3,7 @@ set -Eeuo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 BACKEND="$ROOT/backend"
-BIN="$ROOT/bin/omagen"
+BIN="$ROOT/build/dev/bin/omagen"
 MANIFEST="$ROOT/manifest.json"
 BAR_MANIFEST="$ROOT/bar-manifest.json"
 
@@ -30,13 +30,16 @@ section "Repository"
 section "Architecture routing"
 "$ROOT/scripts/architecture-check.sh"
 
+section "Backend build output policy"
+"$ROOT/scripts/test-build-backend.sh"
+
 section "Omarchy 4.6 bar startup compatibility"
 python3 "$ROOT/scripts/test-omarchy-46-bar-startup.py" || fail "Omarchy 4.6 full-bar startup contract failed"
 
 section "Product documentation projection"
 python3 "$ROOT/scripts/test-product-docs-promotion.py"
 branch="$(git -C "$ROOT" branch --show-current 2>/dev/null || true)"
-if [[ "$branch" == "main" || "${GITHUB_BASE_REF:-}" == "main" || "${GITHUB_REF:-}" == "refs/heads/main" ]]; then
+if [[ "$branch" == "main" || "${GITHUB_BASE_REF:-}" == "main" || "${GITHUB_REF:-}" == "refs/heads/main" || "${OMAGEN_STABLE_PROJECTION:-0}" == "1" ]]; then
     python3 "$ROOT/scripts/promote-product-docs.py" --check
 else
     python3 "$ROOT/scripts/promote-product-docs.py" --check-source
@@ -51,18 +54,26 @@ section "Go race tests"
 section "Go vet"
 (cd "$BACKEND" && go vet ./...)
 
-section "Backend binary"
-[[ -x "$BIN" ]] || fail "bin/omagen is missing or not executable"
+section "Development backend binaries"
+"$ROOT/scripts/build-backend.sh"
 
-section "Reproducible bundled backend"
-"$ROOT/scripts/verify-bundled-backend.sh"
+section "Finalized package binaries"
+for executable in omagen omagen-studio; do
+    [[ -x "$ROOT/bin/$executable" ]] || fail "bin/$executable is missing or not executable"
+done
+if [[ "${OMAGEN_VERIFY_RELEASE_BINARIES:-0}" == "1" ]]; then
+    section "Reproducible bundled backend"
+    "$ROOT/scripts/verify-bundled-backend.sh"
+else
+    printf 'Set OMAGEN_VERIFY_RELEASE_BINARIES=1 to verify finalized binaries.\n'
+fi
 
 section "CLI smoke tests"
 "$BIN" --help >/dev/null || fail "omagen --help failed"
 "$BIN" help >/dev/null || fail "omagen help failed"
 "$BIN" demo capabilities | python3 -m json.tool >/dev/null
 "$BIN" look-feel list | python3 -m json.tool >/dev/null || fail "look-feel catalog failed"
-"$ROOT/bin/omagen-studio" --help >/dev/null
+"$ROOT/build/dev/bin/omagen-studio" --help >/dev/null
 "$ROOT/scripts/test-omagen-theme-set.sh" || fail "theme-set dispatch tests failed"
 "$ROOT/scripts/test-install-command.sh" || fail "installer command ownership tests failed"
 "$ROOT/scripts/test-install-branch.sh" || fail "branch installer provenance tests failed"

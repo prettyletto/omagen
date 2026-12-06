@@ -16,6 +16,9 @@ permissions:
   contents: read
 
 jobs:
+  quality:
+    uses: ./.github/workflows/quality.yml
+
   verify:
     runs-on: ubuntu-24.04
     permissions:
@@ -33,6 +36,30 @@ jobs:
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
+
+      - name: Install package test prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes zsh
+
+      - name: Validate the tag and package version
+        if: github.ref_type == 'tag'
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          if [[ "$RELEASE_TAG" =~ ^(v[0-9]+\.[0-9]+\.[0-9]+)-rc\.[1-9][0-9]*$ ]]; then
+            package_version="${BASH_REMATCH[1]}"
+            git merge-base --is-ancestor HEAD origin/dev
+          elif [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            package_version="$RELEASE_TAG"
+            git rev-list --first-parent origin/main | grep -Fx "$(git rev-parse HEAD)" >/dev/null
+            python3 -c 'import json, sys; sys.exit(json.load(open(".github/release-provenance.json"))["releaseVersion"] != sys.argv[1])' "$package_version"
+            echo 'OMAGEN_STABLE_PROJECTION=1' >> "$GITHUB_ENV"
+          else
+            echo "Unsupported release tag: $RELEASE_TAG" >&2
+            exit 1
+          fi
+          python3 scripts/promote-product-docs.py --check-release-version --release-version "$package_version"
 
       - name: Prepare headless compatibility shims
         run: |
@@ -73,7 +100,11 @@ jobs:
           echo "$compat_bin" >> "$GITHUB_PATH"
 
       - name: Verify the bundled package
-        run: PATH="$RUNNER_TEMP/omagen-ci-bin:$PATH" OMAGEN_HEADLESS_CI=1 GOCACHE=/tmp/omagen-gocache ./scripts/v1-check.sh
+        env:
+          OMAGEN_HEADLESS_CI: "1"
+          OMAGEN_VERIFY_RELEASE_BINARIES: "1"
+          GOCACHE: /tmp/omagen-gocache
+        run: ./scripts/v1-check.sh
 
       - name: Enforce stable promotion provenance
         if: github.event_name == 'pull_request' && github.base_ref == 'main'
@@ -93,6 +124,9 @@ jobs:
           python3 scripts/verify-main-promotion.py \
             --expected-dev-sha "$dev_sha" \
             --head-sha "$HEAD_SHA"
+          python3 scripts/verify-main-promotion.py \
+            --expected-dev-sha "$dev_sha" \
+            --head-sha "$(git rev-parse HEAD)"
 
       - name: Verify stable product README projection
         if: github.event_name == 'pull_request' && github.base_ref == 'main'
@@ -174,3 +208,18 @@ jobs:
           name: marketplace-preflight-${{ github.sha }}
           path: artifacts/marketplace-preflight.json
           if-no-files-found: error
+
+  release-quality-gate:
+    name: Release quality gate
+    if: always()
+    needs: [quality, verify, marketplace-preflight]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require every gate to succeed
+        env:
+          QUALITY: ${{ needs.quality.result }}
+          PACKAGE: ${{ needs.verify.result }}
+          MARKETPLACE: ${{ needs.marketplace-preflight.result }}
+        run: |
+          printf 'QML and docs: %s\nBundled package: %s\nMarketplace preflight: %s\n' "$QUALITY" "$PACKAGE" "$MARKETPLACE"
+          test "$QUALITY" = success && test "$PACKAGE" = success && test "$MARKETPLACE" = success

@@ -177,6 +177,22 @@ def main() -> int:
             return 1
         provenance_data["releaseVersion"] = "v2.0.4"
         provenance_path.write_text(json.dumps(provenance_data) + "\n", encoding="utf-8")
+        subprocess.run(["git", "add", "README.md", ".github/release-provenance.json"], cwd=root, check=True)
+        subprocess.run(["git", "commit", "-qm", "projection"], cwd=root, check=True)
+        projection_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+        result = run_verify("--expected-dev-sha", source_sha, "--head-sha", projection_sha, cwd=root)
+        if result.returncode != 0:
+            print(result.stderr, end="")
+            return 1
+        (root / "extra.txt").write_text("unreviewed\n", encoding="utf-8")
+        subprocess.run(["git", "add", "extra.txt"], cwd=root, check=True)
+        subprocess.run(["git", "commit", "-qm", "unexpected release change"], cwd=root, check=True)
+        drift_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+        result = run_verify("--expected-dev-sha", source_sha, "--head-sha", drift_sha, cwd=root)
+        if result.returncode == 0 or "outside the generated files" not in result.stderr:
+            print("main verifier accepted an unreviewed release tree", file=sys.stderr)
+            return 1
+
         write_ping_binary(root, "2.0.5")
         mismatched_binary = run_verify(
             "--expected-dev-sha",

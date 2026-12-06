@@ -30,12 +30,12 @@ audit boundary between each branch.
 A stable release follows these immutable states:
 
 1. A reviewed `nightly` snapshot is promoted to `dev`.
-2. Before candidate validation, the release version is set on `dev`: both plugin manifests, the Go backend version, and the finalized bundled binaries must describe the same package version. The manifests and backend use `2.0.4`; provenance and tags use `v2.0.4`.
-3. The validated `dev` head receives a candidate tag such as `v2.0.4-rc.1`.
+2. Before candidate validation, the release version is set on `dev`: both plugin manifests, the Go backend version, and the finalized bundled binaries must describe the same package version. For example, the manifests and backend use `2.0.5`, while stable provenance and tags use `v2.0.5`.
+3. The validated `dev` head receives a candidate tag such as `v2.0.5-rc.1`.
 4. Candidate testing is repeated with a new tag whenever the source commit or package version changes.
 5. The Product documentation promotion workflow creates a `release/*` branch from that exact `dev` head, projects the canonical product README to the repository root, pushes the branch, and reports a manual pull request handoff. The maintainer uses the workflow summary's comparison link, title, and review body to open one reviewed pull request into `main`.
 6. The complete generated release branch, including all product code and product documentation, is merged into `main`.
-7. The exact stable `main` commit receives the tag matching the validated package version. For the forward correction in issue #54, the intended version is `v2.0.4`; create that tag only after its future stable PR merges, and do not move existing tags.
+7. The exact stable `main` commit receives the tag matching the validated package version. Create it after the stable promotion PR merges. Existing tags are immutable.
 8. Only that exact full SHA is submitted to or updated in the Omarchy plugin marketplace.
 
 `manifest.json` and `bar-manifest.json` are one source-wide plugin set. Their IDs, entry points, ownership, and versions must agree. The Go backend version and `bin/omagen ping` must match the manifest version, and both checked-in binaries must match deterministic builds of the backend source. The source package stores the version without `v`; candidate tags and `.github/release-provenance.json` include `v`.
@@ -50,8 +50,8 @@ validated `dev` head is ready, run the **Product documentation promotion**
 workflow from the repository's Actions page with:
 
 - the exact full SHA of the current `dev` head;
-- the release version matching the source package, currently `v2.0.4`; and
-- a new `release/<version>` branch name, currently `release/v2.0.4`.
+- the release version matching the source package, such as `v2.0.5`; and
+- a new `release/<version>` branch name, such as `release/v2.0.5`.
 
 The workflow refuses a moved or mutable `dev` source and checks that the
 requested `release_version` matches both manifests and `bin/omagen ping` before
@@ -71,10 +71,17 @@ separate marketplace page or another updater presents package versions.
 
 ## Required gates
 
-From the repository root, run the local gate in a zsh environment:
+Require the **Release quality gate** check for PRs to `dev` and `main`. It
+passes only when the QML and docs jobs, the bundled package job, and marketplace
+preflight succeed. Release tags run the same jobs. Candidate tags use the
+`vX.Y.Z-rc.N` format and refer to reviewed `dev` history with package version
+`X.Y.Z`. Stable tags use `vX.Y.Z` and must match both the packaged version
+and the release provenance on the first-parent history of `main`.
+
+Run the automated gate against the finalized package from zsh:
 
 ```zsh
-GOCACHE=/tmp/omagen-gocache ./scripts/v1-check.sh
+OMAGEN_VERIFY_RELEASE_BINARIES=1 GOCACHE=/tmp/omagen-gocache ./scripts/v1-check.sh
 python3 scripts/marketplace-preflight.py --report /tmp/omagen-marketplace-report.json
 ```
 
