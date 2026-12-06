@@ -1,111 +1,119 @@
-# Real desktop UI testing
+# Private desktop and release testing
 
-Omagen's QML runs inside the user's long-lived Omarchy Quickshell process. A
-useful UI test therefore needs the real Hyprland, Wayland, and shell session;
-QML linting and backend tests cannot verify layer-shell geometry, keyboard
-focus, rendering, or the interaction between the overlay and the native bar.
+Run interactive Omagen checks in a private `agent-desktop` session, never on the
+user's active Hyprland/Omarchy desktop. Automated Go, QML, and package checks
+remain required; the private desktop adds real compositor and shell coverage.
+Use zsh for commands and retain the exact session ID returned by `start`.
 
-The repository provides `scripts/ui-test`, a small host-side adapter around the
-existing desktop tools. It does not start a second Quickshell, edit Hyprland
-configuration, kill applications, or manage Omagen's session/recovery state.
-Run it from the repository root:
+## Private desktop setup
 
-```sh
-scripts/ui-test check
-scripts/ui-test clients
-scripts/ui-test layers
-scripts/ui-test summon
-scripts/ui-test wait-window 'layer:omagen-' 10
-scripts/ui-test screenshot
-scripts/ui-test key down
-scripts/ui-test key enter
-scripts/ui-test type 'example text'
-scripts/ui-test move 896 450
-scripts/ui-test hide
+1. Run `agent-desktop doctor`, then `agent-desktop start`. Record its session ID,
+   private HOME, runtime directory, compositor instance, and Wayland display.
+   Prefer the `desktop_*` MCP tools when available. If the MCP environment lacks
+   `XDG_RUNTIME_DIR`, the CLI may be run from the user's zsh environment; it
+   must still create and target a private session.
+2. Inspect that session's monitors, clients, and layers before launching apps:
+   `agent-desktop inspect SESSION monitors`, `clients`, and `layers`. All later
+   `launch`, `inspect`, `key`, `type`, `move`, `screenshot`, and `stop` calls
+   must include that same session ID. Launch applications as argv arrays with
+   `agent-desktop launch SESSION -- COMMAND ARGS...`.
+3. Stage the exact checkout or release candidate under the session's private
+   HOME. Omarchy reads `$HOME/.config/omarchy/shell.json` and
+   `$HOME/.config/omarchy/plugins`, not just the XDG variables. Stage the
+   `pretty.omagen` overlay/launcher and `pretty.omagen.bar` full bar separately
+   with their respective manifests. Configure the private shell explicitly and
+   disable host-facing services such as idle, lock, and night-light. Use a
+   private D-Bus session; do not copy the user's configuration or themes.
+4. Launch the Omarchy Quickshell host in the private session and summon the
+   overlay through its private shell IPC. Check the private layers and capture
+   screenshots before and after each interaction. The full bar may use the
+   `omarchy-bar` namespace for its native-style clone; distinguish the baseline
+   bar from temporary preview layers by inspecting the staged configuration.
+5. Use the runtime's session-scoped keyboard and pointer movement. Do not use
+   host `hyprctl`, the live `scripts/ui-test` helper, global `ydotool`, broad
+   process kills, or the user's desktop as a fallback. Pointer clicks require a
+   reviewed virtual-pointer implementation and a passing isolated click test.
+6. Use the repository's `preview.png` as a fixture. For a preview, verify the
+   session and desktop baseline, then exercise the visible Restore & close or
+   Cancel path and confirm restoration and closure. A test-only permanent Apply
+   requires a disposable destination within the private home. Record each
+   unavailable step and stop the exact private session in all cleanup paths.
+
+The private runtime provides isolation for trusted development fixtures; it is
+not a security sandbox for untrusted code. Its private environment and service
+configuration must be checked for each run.
+
+## Full bar and monitor-move compatibility
+
+When changing `pretty.omagen.bar`, test the release-specific host contract in
+private Omarchy sessions. For the 4.6 / Hyprland 0.57 path, confirm the full
+bar starts without the removed `ScreenMoveRemap` type error, inspect layers to
+verify Omagen's selected bar is active, and move a private monitor to confirm
+the surface follows without a forced unmap/remap pulse. For a supported
+pre-0.57 session, confirm a valid `hyprctl version -j` result enables the
+local remap guard and a monitor-origin change receives the old 200 ms settle
+and 50 ms remap pulse. If the pre-0.57 environment is unavailable, record
+that gap; the QML version-policy tests do not replace that compositor check.
+Never use the maintainer's current desktop to test either version. Applying a
+verified fix to that session is a separate deployment step and must happen
+only after private tests and repository gates pass.
+
+## Local release merge simulation
+
+Use a disposable clone rather than modifying a working checkout or remote refs.
+Record the exact `dev` and `main` SHAs and verify the `dev` checks first. In the
+clone, generate a `release/*` branch from that `dev` SHA:
+
+```zsh
+python3 scripts/promote-product-docs.py --check-source
+python3 scripts/promote-product-docs.py --check-release-version --release-version v2.0.4
+python3 scripts/promote-product-docs.py --write --source-sha <full-dev-sha> --release-version v2.0.4
+python3 scripts/promote-product-docs.py --check
+python3 scripts/check-doc-links.py
 ```
 
-The default screenshot is written to `.tmp/ui-tests/latest.png`, which is
-ignored by Git. Pass an absolute path or a repository-relative path to
-`screenshot` when a named capture is useful. After every visual change,
-inspect the captured PNG itself; source inspection and `qmllint` are not visual
-verification.
+Commit the generated README and provenance in the disposable clone. Test the
+merge against the recorded `main` SHA. If generated `README.md` or
+`.github/release-provenance.json` conflict, review and resolve them to the newly
+generated release files, then verify the resulting tree and provenance. Test the
+PR-style path too: merge the recorded `main` into the release branch, verify the
+release head contains the exact `dev` SHA, then merge into a fresh local `main`.
+Never silently resolve unrelated conflicts.
 
-## Session and host access
+Run `scripts/verify-main-promotion.py` with the exact full `dev` and release
+head SHAs, `scripts/promote-product-docs.py --check`, documentation link and
+large-file policy checks, marketplace preflight against the `dev` source, the
+full `scripts/v1-check.sh` gate, and the QML behavior suite. Use a temporary
+HOME/XDG state and Qt 6; include the fixture imports used by
+`.github/workflows/verify-bundled-backend.yml`. Review a `review-required` preflight result;
+it is not a blocking failure or a security certification. Local tests do not
+create GitHub attestations, exercise hosted Actions, or replace a reviewed
+stable promotion. Do not push, tag, or publish as part of a local simulation.
 
-The helper discovers these values rather than baking in boot-specific values:
+## Recorded local release test: 2026-12-04
 
-- `XDG_RUNTIME_DIR`, defaulting to `/run/user/<uid>` only when unset.
-- `WAYLAND_DISPLAY` and `HYPRLAND_INSTANCE_SIGNATURE`, discovered from
-  `hyprctl instances -j` when unset.
-- `DBUS_SESSION_BUS_ADDRESS`, defaulting to the session bus under the runtime
-  directory when unset.
+The isolated test used `dev` `a1cb695764b428fa6ddba3690b3f4d7f84a9a914` and
+`main` `1850265247a8b522332dbf907c09e983402cb0b0`. Release generation passed
+version, projection, and link checks. The first local merge conflicted in the
+README and release provenance; after resolving those generated files, the
+PR-style merge and provenance check passed, and the resulting tree matched the
+one used for validation. The Qt 6 package gate passed; the offscreen QML suite
+passed 70 tests. Marketplace preflight returned `review-required` with no
+blocking findings. A wrong release version and wrong source SHA were rejected.
 
-When Codex's restricted process cannot reach the Hyprland socket, Wayland
-display, DBus, or launched desktop processes, run the helper with host/full
-desktop access. This is an execution permission for the developer command, not
-a repository or system-wide security change. The helper fails with a clear
-message instead of pretending a filesystem-only run tested the GUI.
+This was not a complete desktop release validation. In the private compositor,
+the staged bar and overlay appeared, but keyboard input did not move the setup
+selection. A session-scoped pointer prototype moved the cursor but did not pass
+its isolated click fixture; it must not be used as proven click support. The
+private document portal reported a FUSE mount failure. The image chooser,
+preview, Apply, Demo, recovery, and restore flows were not validated. `mdbook`
+was unavailable, and hosted Actions were not run by the local simulation.
 
-The current development machine has Hyprland 0.56.2, Quickshell 0.3.1,
-Omarchy 4.0.2-1, `grim`, `jq`, `wtype`, and the `omarchy-shell` IPC wrapper.
-`wtype` supplies user-level key and text input through the Wayland
-virtual-keyboard protocol. Pointer injection is optional: `click` only runs
-when an already configured `ydotool` and `ydotoold` are present and
-`/dev/uinput` exists. The helper never starts a daemon as root or changes
-input-device permissions. Prefer keyboard navigation and semantic
-shell/Hyprland operations whenever possible.
+## Maintenance
 
-Hyprland 0.55 and newer use the Lua dispatcher API. The helper uses
-`hl.dsp.cursor.move`, `hl.dsp.focus`, and the JSON APIs instead of relying on
-the older hyprlang dispatcher spelling.
-
-## Surface lookup
-
-Omagen's overlay is a layer-shell surface, not a normal Hyprland client. Use
-both JSON endpoints:
-
-```sh
-scripts/ui-test clients
-scripts/ui-test layers
-scripts/ui-test wait-window 'namespace=omagen-setup'
-```
-
-Selectors accept a bare substring or `field=value` for `address`, `class`,
-`initialClass`, `title`, `initialTitle`, `pid`, `workspace`, `namespace`, and
-`monitor`. Prefixes `client:` and `layer:` constrain the match. `focus` is
-intentionally limited to ordinary clients because layer surfaces own their
-keyboard focus through Quickshell; use `summon` for Omagen.
-
-## Safe test lifecycle
-
-Use the shell IPC path that production uses:
-
-```sh
-scripts/ui-test summon
-scripts/ui-test screenshot
-# interact with the UI using key/type and inspect another screenshot
-scripts/ui-test hide
-```
-
-For tests that begin a temporary preview session, finish through Omagen's
-Cancel/restore path. Do not delete `~/.local/state/omagen`, generated themes,
-workspaces, or backgrounds as test cleanup. Do not use broad `pkill`; the
-running shell owns the plugin and its lifecycle.
-
-## Development loop
-
-For a QML/UI change, follow the repository checks first, then use the live
-desktop loop:
-
-1. Run `qmllint` when available and `GOCACHE=/tmp/omagen-gocache ./scripts/v1-check.sh`.
-2. Install or synchronize the checkout with the normal development workflow
-   when needed (`./dev-install.sh`), allowing the shell to rescan the plugin.
-3. Run `scripts/ui-test summon` and wait for the expected `omagen-*` layer.
-4. Capture with `scripts/ui-test screenshot` and inspect the PNG visually.
-5. Exercise keyboard-first paths with `key`/`type`; use `move` and `click` only
-   for controls that cannot be reached semantically.
-6. Hide or Cancel the overlay, make the next change, and repeat.
-
-The current repository may contain a dirty worktree from other work. The UI
-helper only creates the ignored `.tmp/ui-tests/` directory and does not modify
-those unrelated files.
+When a change affects an Omagen flow, UI, backend or wire contract, package,
+release process, or testing dependency, update the corresponding tests,
+fixtures, automation, and this guide in the same change. If a test cannot be
+updated or run, describe the gap and follow-up in the handoff. Recheck recorded
+commands and evidence against the exact commit under test; historical results
+are not evidence for a later release.

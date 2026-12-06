@@ -71,12 +71,12 @@ can look obsolete while still protecting user state.
 
 ## Bundled backend provenance
 
-The runtime binary is intentionally checked into the plugin because users do
-not need Go installed to use Omagen. It must be produced from the reviewed
-backend sources with the canonical builder:
+The two bundled executables let users install Omagen without Go. Development
+builds and development installs use the ignored `build/dev/bin/` directory.
+When the backend source is ready to ship, build and verify the finalized package:
 
 ~~~sh
-./scripts/build-backend.sh
+./scripts/build-backend.sh --release
 ./scripts/verify-bundled-backend.sh
 ~~~
 
@@ -86,10 +86,11 @@ the exact Go toolchain declared by <code>backend/go.mod</code>, the Linux
 the Go <code>nodwarf5</code> experiment used by that pinned toolchain,
 <code>-trimpath</code>, disabled VCS stamping, a cleared Go build ID, and
 read-only module resolution. The verifier rebuilds into a temporary directory
-and compares the result byte-for-byte with <code>bin/omagen</code>.
+and compares both executables byte-for-byte against the tracked files in `bin/`.
 
-The same verifier runs on pull requests targeting `dev` or `main`, and on
-pushes to those protected branches. A binary change without a matching source
+Set `OMAGEN_VERIFY_RELEASE_BINARIES=1` when running the local gate against a
+finalized package. CI sets it for `dev` and `main` pull requests and pushes,
+and for release tags. A binary change without a matching source
 build fails the check. Candidate and stable commits also receive the
 marketplace-preflight report described in [the release process](development/release-process.md).
 
@@ -125,9 +126,20 @@ plugin directory, rescans the shell, and restarts the shell for development.
 Use it while the desktop is idle because the shell watches the installed QML
 files.
 
-To install a tester checkout without requiring Go, first clone and inspect the
-repository, then execute the branch bootstrap at an exact commit. The checked-
-in backend is used as-is:
+To install a tester checkout, first clone and inspect the repository, then
+execute the branch bootstrap at an exact commit. Before running the fetched
+installer, the bootstrap verifies both bundled backend executables against
+GitHub provenance tied to the repository, verification workflow, and exact
+commit. If that evidence is unavailable, it performs a byte-for-byte
+reproducible rebuild only when the exact Go toolchain pinned by the checkout is
+already installed; it does not download a toolchain or run candidate helper
+scripts during this check. If neither path verifies both executables, it stops.
+
+The bootstrap prints the selected commit and SHA-256 fingerprints for both
+files, then requires you to type `yes` in an interactive terminal. The hashes
+identify files but are not proof by themselves, and provenance does not
+guarantee that selected source code is safe. Review the exact commit before
+confirming:
 
 ~~~sh
 git clone https://github.com/prettyletto/omagen.git /tmp/omagen-review
@@ -139,10 +151,11 @@ OMAGEN_TEST_BRANCH=nightly OMAGEN_TEST_COMMIT=<full-40-character-commit-sha> \
 
 The bootstrap refuses to execute a mutable branch head. It initializes an
 empty checkout, fetches only the requested full commit, checks it out detached,
-and only then runs `dev-install.sh --skip-build`. `OMAGEN_TEST_COMMIT` is the
-source-of-truth selector and `OMAGEN_TEST_BRANCH` is retained only as an
-informational tester hint. This marketplace-scanned bootstrap intentionally
-fetches the Omagen repository itself; test a fork from a separate checkout.
+verifies both bundled executables, and waits for confirmation before it runs
+`dev-install.sh --skip-build`. `OMAGEN_TEST_COMMIT` is the source-of-truth
+selector and `OMAGEN_TEST_BRANCH` is retained only as an informational tester
+hint. This marketplace-scanned bootstrap intentionally fetches the Omagen
+repository itself; test a fork from a separate checkout.
 
 The regular `install.sh` still builds the backend by default. Pass
 `--skip-build` only when the checked-in binary is the intended artifact, as in
@@ -309,12 +322,12 @@ The expected final line is:
 V1 automated regression gate: PASS
 ~~~
 
-## Real desktop UI testing
+## Private desktop UI testing
 
-Use the repository-local host-side helper for visual and interaction checks
-against the running Omarchy/Hyprland session. It covers shell summon/hide,
-JSON client and layer lookup, focused-monitor screenshots, keyboard/text input,
-and safe waits; see [Real desktop UI testing](development/ui-testing.md).
+Use an isolated `agent-desktop` session for visual and interaction checks.
+Stage the Omarchy shell and Omagen plugins in its private home and follow
+[Private desktop and release testing](development/ui-testing.md). Never use
+the user’s running desktop as a fallback.
 
 ## Repository health notes
 
@@ -329,10 +342,11 @@ follow-up work, see
 - Keep the bundled runtime binary at the repository root
   <code>bin/omagen</code>.
 - Resolve that binary from QML with the plugin-relative path.
-- Do not start a second standalone Quickshell process.
+- Do not start a second Quickshell on the user’s desktop. A private test
+  session may run its own isolated shell.
 - Do not edit packaged Omarchy files under <code>/usr/share/omarchy/</code>.
 - Preserve Quattro's native widget layout and input ownership.
 - Keep backend session state authoritative for Cancel, Quit, Apply, and
   recovery.
-- Report focused test results separately from live desktop or visual
+- Report focused test results separately from private desktop or visual
   confirmation.

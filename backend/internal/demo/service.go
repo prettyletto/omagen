@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -22,6 +23,7 @@ import (
 type Service struct{ sessions *session.Store }
 
 const captureSettleDelay = 750 * time.Millisecond
+const demoDirectoryName = "demo-scene"
 
 func NewService(sessions *session.Store) *Service { return &Service{sessions: sessions} }
 
@@ -434,31 +436,227 @@ func (s *Service) createWindowDemo(sessionID string) (OpenResult, error) {
 	return s.openResult(state, false), nil
 }
 func (s *Service) Close(sessionID string) (CloseResult, error) {
-	state, err := s.loadState(sessionID)
-	if errors.Is(err, os.ErrNotExist) {
+	state, rooted, missing, err := s.loadCloseState(sessionID)
+	if missing {
 		return CloseResult{OK: true, SessionID: sessionID}, nil
 	}
 	if err != nil {
-		return CloseResult{}, fmt.Errorf("load demo state: %w", err)
+		return CloseResult{}, fmt.Errorf("validate Demo ownership; no desktop actions were taken; Demo state retained: %w", err)
 	}
+	defer rooted.root.Close()
+
 	logger := appendLaunchLogger(s.launchLogPath(sessionID))
 	surviving, err := survivingWindows(state)
 	if err != nil {
-		return CloseResult{}, fmt.Errorf("find demo windows: %w", err)
+		return CloseResult{}, fmt.Errorf("find Demo windows; no desktop actions were taken; Demo state retained: %w", err)
 	}
 	if err := closeDemoWindows(surviving, 3*time.Second, logger); err != nil {
-		return CloseResult{}, fmt.Errorf("close demo windows: %w", err)
+		return CloseResult{}, fmt.Errorf("Demo window closure did not complete; workspace restoration and filesystem cleanup were not attempted; Demo state retained: %w", err)
 	}
 	if err = restoreWorkspace(state); err != nil {
-		return CloseResult{}, err
+		return CloseResult{}, fmt.Errorf("Demo windows closed, but prior workspace restoration failed; filesystem cleanup was not attempted and Demo state was retained: %w", err)
 	}
-	if err = os.RemoveAll(state.DemoDir); err != nil {
-		return CloseResult{}, fmt.Errorf("remove demo directory: %w", err)
+	if err := rooted.validateForRemoval(); err != nil {
+		return CloseResult{}, fmt.Errorf("Demo windows closed and prior workspace restored, but Demo ownership changed; filesystem cleanup was not performed; Demo state retained: %w", err)
 	}
-	if err = os.Remove(s.statePath(sessionID)); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return CloseResult{}, fmt.Errorf("remove demo state: %w", err)
+	if err := rooted.removeOwnedDemo(); err != nil {
+		return CloseResult{}, fmt.Errorf("Demo windows closed and prior workspace restored, but Demo cleanup failed; Demo state was retained: %w", err)
 	}
 	return CloseResult{OK: true, SessionID: sessionID, Closed: true}, nil
+}
+
+type closeRoot struct {
+	root        *os.Root
+	sessionDir  string
+	sessionInfo os.FileInfo
+	stateInfo   os.FileInfo
+	demoInfo    os.FileInfo
+	demoExists  bool
+}
+
+func (s *Service) loadCloseState(sessionID string) (State, *closeRoot, bool, error) {
+	sessionDir := s.sessions.SessionDir(sessionID)
+	if sessionID == "" || filepath.Base(sessionDir) != sessionID {
+		return State{}, nil, false, fmt.Errorf("invalid session directory for session %q", sessionID)
+	}
+	sessionInfo, err := os.Lstat(sessionDir)
+	if errors.Is(err, os.ErrNotExist) {
+		return State{}, nil, true, nil
+	}
+	if err != nil {
+		return State{}, nil, false, fmt.Errorf("inspect session directory: %w", err)
+	}
+	if sessionInfo.Mode()&os.ModeSymlink != 0 || !sessionInfo.IsDir() {
+		return State{}, nil, false, fmt.Errorf("session directory is not a verified directory")
+	}
+
+	root, err := os.OpenRoot(sessionDir)
+	if err != nil {
+		return State{}, nil, false, fmt.Errorf("open session directory root: %w", err)
+	}
+	rootInfo, err := root.Stat(".")
+	if err != nil {
+		_ = root.Close()
+		return State{}, nil, false, fmt.Errorf("inspect opened session directory: %w", err)
+	}
+	if !os.SameFile(sessionInfo, rootInfo) {
+		_ = root.Close()
+		return State{}, nil, false, fmt.Errorf("session directory changed while it was opened")
+	}
+	rooted := &closeRoot{root: root, sessionDir: sessionDir, sessionInfo: sessionInfo}
+	fail := func(err error) (State, *closeRoot, bool, error) {
+		_ = root.Close()
+		return State{}, nil, false, err
+	}
+
+	stateInfo, err := root.Lstat("demo-state.json")
+	if errors.Is(err, os.ErrNotExist) {
+		_ = root.Close()
+		return State{}, nil, true, nil
+	}
+	if err != nil {
+		return fail(fmt.Errorf("inspect Demo state record: %w", err))
+	}
+	if stateInfo.Mode()&os.ModeSymlink != 0 || !stateInfo.Mode().IsRegular() {
+		return fail(fmt.Errorf("Demo state record is not a regular file"))
+	}
+	stateFile, err := root.Open("demo-state.json")
+	if err != nil {
+		return fail(fmt.Errorf("open Demo state record: %w", err))
+	}
+	openedStateInfo, err := stateFile.Stat()
+	if err != nil {
+		_ = stateFile.Close()
+		return fail(fmt.Errorf("inspect opened Demo state record: %w", err))
+	}
+	if !os.SameFile(stateInfo, openedStateInfo) {
+		_ = stateFile.Close()
+		return fail(fmt.Errorf("Demo state record changed while it was opened"))
+	}
+	if openedStateInfo.Size() > fsutil.MaxStateFileBytes {
+		_ = stateFile.Close()
+		return fail(fmt.Errorf("%w: demo-state.json is %d bytes, maximum %d", fsutil.ErrFileTooLarge, openedStateInfo.Size(), fsutil.MaxStateFileBytes))
+	}
+	data, readErr := io.ReadAll(io.LimitReader(stateFile, fsutil.MaxStateFileBytes+1))
+	closeErr := stateFile.Close()
+	if readErr != nil {
+		return fail(fmt.Errorf("read Demo state record: %w", readErr))
+	}
+	if closeErr != nil {
+		return fail(fmt.Errorf("close Demo state record: %w", closeErr))
+	}
+	if int64(len(data)) > fsutil.MaxStateFileBytes {
+		return fail(fmt.Errorf("%w: demo-state.json grew beyond %d bytes", fsutil.ErrFileTooLarge, fsutil.MaxStateFileBytes))
+	}
+	var state State
+	if err := json.Unmarshal(data, &state); err != nil {
+		return fail(fmt.Errorf("decode Demo state record: %w", err))
+	}
+	if state.SessionID != sessionID {
+		return fail(fmt.Errorf("demo state session mismatch"))
+	}
+	expectedDemoDir := filepath.Join(sessionDir, demoDirectoryName)
+	if state.DemoDir != expectedDemoDir {
+		return fail(fmt.Errorf("saved Demo directory %q is not the expected session-owned path %q", state.DemoDir, expectedDemoDir))
+	}
+	rooted.stateInfo = stateInfo
+
+	demoInfo, err := root.Lstat(demoDirectoryName)
+	if errors.Is(err, os.ErrNotExist) {
+		return state, rooted, false, nil
+	}
+	if err != nil {
+		return fail(fmt.Errorf("inspect expected Demo directory: %w", err))
+	}
+	if demoInfo.Mode()&os.ModeSymlink != 0 || !demoInfo.IsDir() {
+		return fail(fmt.Errorf("expected Demo path is not a regular directory"))
+	}
+	rooted.demoInfo = demoInfo
+	rooted.demoExists = true
+	return state, rooted, false, nil
+}
+
+func (r *closeRoot) validateSessionPath() error {
+	current, err := os.Lstat(r.sessionDir)
+	if err != nil {
+		return fmt.Errorf("inspect selected session directory: %w", err)
+	}
+	if current.Mode()&os.ModeSymlink != 0 || !current.IsDir() || !os.SameFile(r.sessionInfo, current) {
+		return fmt.Errorf("selected session directory identity changed")
+	}
+	opened, err := r.root.Stat(".")
+	if err != nil {
+		return fmt.Errorf("inspect opened session directory: %w", err)
+	}
+	if !os.SameFile(r.sessionInfo, opened) {
+		return fmt.Errorf("opened session directory identity changed")
+	}
+	return nil
+}
+
+func (r *closeRoot) validateDemoPath() error {
+	current, err := r.root.Lstat(demoDirectoryName)
+	if !r.demoExists {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("inspect expected Demo directory: %w", err)
+		}
+		return fmt.Errorf("expected Demo directory appeared after ownership was checked")
+	}
+	if err != nil {
+		return fmt.Errorf("expected Demo directory changed: %w", err)
+	}
+	if current.Mode()&os.ModeSymlink != 0 || !current.IsDir() || !os.SameFile(r.demoInfo, current) {
+		return fmt.Errorf("expected Demo directory identity changed")
+	}
+	return nil
+}
+
+func (r *closeRoot) validateStatePath() error {
+	current, err := r.root.Lstat("demo-state.json")
+	if err != nil {
+		return fmt.Errorf("inspect Demo state record: %w", err)
+	}
+	if current.Mode()&os.ModeSymlink != 0 || !current.Mode().IsRegular() || !os.SameFile(r.stateInfo, current) {
+		return fmt.Errorf("Demo state record identity changed")
+	}
+	return nil
+}
+
+func (r *closeRoot) validateForRemoval() error {
+	if err := r.validateSessionPath(); err != nil {
+		return err
+	}
+	if err := r.validateDemoPath(); err != nil {
+		return err
+	}
+	return r.validateStatePath()
+}
+
+func (r *closeRoot) removeOwnedDemo() error {
+	if r.demoExists {
+		if err := r.root.RemoveAll(demoDirectoryName); err != nil {
+			return fmt.Errorf("remove session-owned Demo directory: %w", err)
+		}
+	}
+	if err := r.validateSessionPath(); err != nil {
+		return err
+	}
+	if err := r.validateStatePath(); err != nil {
+		return err
+	}
+	if _, err := r.root.Lstat(demoDirectoryName); !errors.Is(err, os.ErrNotExist) {
+		if err == nil {
+			return fmt.Errorf("Demo directory entry remains or changed before state removal")
+		}
+		return fmt.Errorf("verify Demo directory removal: %w", err)
+	}
+	if err := r.root.Remove("demo-state.json"); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove Demo state record: %w", err)
+	}
+	return nil
 }
 
 // Reflow reasserts the owned canvas workspace after a live theme changes
@@ -588,7 +786,7 @@ func missingSlotsForMode(mode string, windows map[Slot]string) []Slot {
 	}
 }
 func (s *Service) prepareDemoDir(sessionID string) (string, error) {
-	dst := filepath.Join(s.sessions.SessionDir(sessionID), "demo-scene")
+	dst := filepath.Join(s.sessions.SessionDir(sessionID), demoDirectoryName)
 	if err := os.RemoveAll(dst); err != nil {
 		return "", fmt.Errorf("clear demo directory: %w", err)
 	}

@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "policyVersion": "product-docs-projection-v1",
   "sourceBranch": "dev",
-  "sourceSha": "e1f61624b78d2f4c9fc66cb26b2053fe365be2cb",
-  "releaseVersion": "v2.0.4",
+  "sourceSha": "5a66700ef070191712e873d46196d00e3b51c11d",
+  "releaseVersion": "v2.0.5",
   "generatedFiles": [
     "README.md"
   ],
-  "generatedAt": "2026-11-30T14:10:06.527280Z"
+  "generatedAt": "2026-12-06T18:19:05.600878Z"
 }

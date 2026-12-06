@@ -1,6 +1,7 @@
 package apply
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -497,7 +498,81 @@ func (s *Service) RecoverPending(sessionID string) (handled bool, err error) {
 	}
 }
 
+// RecoverPendingOrphan serializes Apply recovery for an explicitly selected
+// orphan and leaves the session record intact for baseline and preview
+// recovery. The CLI coordinator uses the Locked form while it holds the
+// shared session mutation lock across all recovery owners.
+func (s *Service) RecoverPendingOrphan(sessionID string) (handled bool, err error) {
+	lock, err := fsutil.AcquireFileLock(s.sessions.MutationLockPath())
+	if err != nil {
+		return false, fmt.Errorf("acquire session mutation lock: %w", err)
+	}
+	defer func() {
+		if closeErr := lock.Close(); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("release session mutation lock: %w", closeErr))
+		}
+	}()
+	return s.RecoverPendingOrphanLocked(sessionID)
+}
+
+// RecoverPendingOrphanLocked expects the caller to hold the session mutation
+// lock. It verifies the exact orphan ID before any Apply-owned resource is
+// changed, then resolves pending transaction state without deleting the
+// session record.
+func (s *Service) RecoverPendingOrphanLocked(sessionID string) (handled bool, err error) {
+	active, exists, err := s.sessions.LoadActive()
+	if err != nil {
+		return false, fmt.Errorf("load active session: %w", err)
+	}
+	if exists {
+		return false, fmt.Errorf("%w: active marker identifies %s", session.ErrOrphanSessionNotFound, active.SessionID)
+	}
+	candidates, err := s.sessions.ListOrphanCandidates()
+	if err != nil {
+		return false, fmt.Errorf("list orphan sessions: %w", err)
+	}
+	found := false
+	for _, candidate := range candidates {
+		if candidate.SessionID == sessionID {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return false, fmt.Errorf("%w: %s", session.ErrOrphanSessionNotFound, sessionID)
+	}
+	record, err := s.sessions.Load(sessionID)
+	if err != nil {
+		return false, fmt.Errorf("load orphan session: %w", err)
+	}
+	switch record.ApplyPhase {
+	case session.ApplyPhaseCommitted:
+		if err := s.removeCommittedOwnerMarker(record); err != nil {
+			return true, err
+		}
+		handled = true
+	case session.ApplyPhasePrepared:
+		if err := s.recoverPreparedForOrphan(record); err != nil {
+			return true, err
+		}
+		handled = true
+	}
+	removedTemps, err := s.cleanupOwnedApplyTemps(sessionID)
+	if err != nil {
+		return handled || removedTemps, err
+	}
+	return handled || removedTemps, nil
+}
+
 func (s *Service) recoverPrepared(record session.Record) error {
+	return s.recoverPreparedForMode(record, false)
+}
+
+func (s *Service) recoverPreparedForOrphan(record session.Record) error {
+	return s.recoverPreparedForMode(record, true)
+}
+
+func (s *Service) recoverPreparedForMode(record session.Record, preserveSession bool) error {
 	inspector, inspectable := s.applier.(themeInspector)
 	if inspectable {
 		current, err := inspector.CurrentTheme()
@@ -518,6 +593,9 @@ func (s *Service) recoverPrepared(record session.Record) error {
 				if err := s.sessions.Save(record); err != nil {
 					return fmt.Errorf("persist recovered apply: %w", err)
 				}
+				if preserveSession {
+					return s.removeCommittedOwnerMarker(record)
+				}
 				return s.finishCommitted(record.SessionID)
 			}
 		}
@@ -534,6 +612,16 @@ func (s *Service) recoverPrepared(record session.Record) error {
 		if err := restoreReplacementBackup(destination, backup, record.SessionID); err != nil {
 			return fmt.Errorf("restore replaced theme: %w", err)
 		}
+	}
+	if preserveSession {
+		// The session owner performs the authoritative baseline restoration
+		// after Apply state is resolved. Keep this phase limited to Apply's
+		// owned destination and replacement backup.
+		clearApplyTransaction(&record)
+		if err := s.sessions.Save(record); err != nil {
+			return fmt.Errorf("persist resolved orphan Apply: %w", err)
+		}
+		return nil
 	}
 	restorer, ok := s.applier.(themeRestorer)
 	if !ok {
@@ -581,10 +669,7 @@ func (s *Service) finishCommitted(sessionID string) error {
 	// A crash can leave the ownership marker behind after the committed
 	// transaction was persisted. It is only a recovery hint, so cleanup is
 	// deliberately best-effort and must not block session finalization.
-	destination := filepath.Join(s.themesRoot, record.AppliedTheme)
-	if destinationOwnedBy(destination, sessionID) {
-		_ = fsutil.RemoveFileAndSync(filepath.Join(destination, ".omagen-owner"))
-	}
+	_ = s.removeCommittedOwnerMarker(record)
 	if record.AppliedBackup != "" {
 		_ = fsutil.RemoveAllAndSync(filepath.Join(s.sessions.SessionDir(sessionID), record.AppliedBackup))
 	}
@@ -601,6 +686,75 @@ func (s *Service) finishCommitted(sessionID string) error {
 		return fmt.Errorf("remove committed session: %w", err)
 	}
 	return nil
+}
+
+func (s *Service) removeCommittedOwnerMarker(record session.Record) error {
+	destination := filepath.Join(s.themesRoot, record.AppliedTheme)
+	if destinationOwnedBy(destination, record.SessionID) {
+		if err := fsutil.RemoveFileAndSync(filepath.Join(destination, ".omagen-owner")); err != nil {
+			return fmt.Errorf("remove committed Apply owner marker: %w", err)
+		}
+	}
+	return nil
+}
+
+func clearApplyTransaction(record *session.Record) {
+	record.ApplyPhase = session.ApplyPhaseNone
+	record.AppliedTheme = ""
+	record.AppliedGeneration = ""
+	record.AppliedVariant = ""
+	record.AppliedDisplayName = ""
+	record.AppliedBackup = ""
+}
+
+func (s *Service) cleanupOwnedApplyTemps(sessionID string) (bool, error) {
+	entries, err := os.ReadDir(s.themesRoot)
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("read theme temporary directories: %w", err)
+	}
+	removed := false
+	for _, entry := range entries {
+		if !entry.IsDir() || !strings.HasPrefix(entry.Name(), ".omagen-apply-") || !strings.HasSuffix(entry.Name(), ".tmp") {
+			continue
+		}
+		path := filepath.Join(s.themesRoot, entry.Name())
+		info, err := os.Lstat(path)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return removed, fmt.Errorf("inspect Apply temporary directory %s: %w", path, err)
+		}
+		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			continue
+		}
+		marker := filepath.Join(path, ".omagen-owner")
+		markerInfo, err := os.Lstat(marker)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return removed, fmt.Errorf("inspect Apply owner marker %s: %w", marker, err)
+		}
+		if !markerInfo.Mode().IsRegular() || markerInfo.Mode()&os.ModeSymlink != 0 {
+			continue
+		}
+		owner, err := fsutil.ReadFileLimited(marker, 4096)
+		if err != nil {
+			return removed, fmt.Errorf("read Apply owner marker %s: %w", marker, err)
+		}
+		if strings.TrimSpace(string(owner)) != sessionID {
+			continue
+		}
+		if err := fsutil.RemoveAllAndSync(path); err != nil {
+			return removed, fmt.Errorf("remove owned Apply temporary directory %s: %w", path, err)
+		}
+		removed = true
+	}
+	return removed, nil
 }
 
 func restoreReplacementBackup(destination, backup, sessionID string) error {

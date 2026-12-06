@@ -111,23 +111,26 @@ if ((BAR_ONLY)); then
     exit 0
 fi
 
-if ((BUILD_BACKEND)); then
-    echo "Building Omagen backend..."
-    mkdir -p "$SRC_DIR/bin"
-    "$SRC_DIR/scripts/build-backend.sh" "$SRC_DIR/bin/omagen"
-else
-    [[ -x "$SRC_DIR/bin/omagen" ]] || {
-        echo "Checked-in backend binary is missing or not executable: $SRC_DIR/bin/omagen" >&2
-        exit 1
-    }
-    echo "Using checked-in Omagen backend (Go build skipped)."
-fi
-
 if [[ "$SRC_DIR" == "$DEST_DIR" ]]; then
     echo "Refusing a full install from the installed overlay directory: $SRC_DIR" >&2
     echo "Run this installer from an external checkout, or use --bar-only to refresh the full bar." >&2
     exit 1
 fi
+
+BACKEND_BIN_DIR="$SRC_DIR/bin"
+if ((BUILD_BACKEND)); then
+    echo "Building Omagen backend..."
+    "$SRC_DIR/scripts/build-backend.sh"
+    BACKEND_BIN_DIR="$SRC_DIR/build/dev/bin"
+else
+    echo "Using checked-in Omagen backend (Go build skipped)."
+fi
+for executable in omagen omagen-studio; do
+    [[ -x "$BACKEND_BIN_DIR/$executable" ]] || {
+        echo "Backend binary is missing or not executable: $BACKEND_BIN_DIR/$executable" >&2
+        exit 1
+    }
+done
 
 echo "Installing Omagen..."
 if [[ -L "$DEST_DIR" ]]; then
@@ -138,6 +141,7 @@ mkdir -p "$DEST_DIR"
 
 for destination in \
     "$DEST_DIR/manifest.json" \
+    "$DEST_DIR/uninstall.sh" \
     "$DEST_DIR/Omagen.qml" \
     "$DEST_DIR/OmagenBarWidget.qml" \
     "$DEST_DIR/bin" \
@@ -149,6 +153,8 @@ for destination in \
 done
 
 cp "$SRC_DIR/manifest.json" "$DEST_DIR/manifest.json"
+cp "$SRC_DIR/uninstall.sh" "$DEST_DIR/uninstall.sh"
+chmod +x "$DEST_DIR/uninstall.sh"
 cp "$SRC_DIR/Omagen.qml" "$DEST_DIR/Omagen.qml"
 cp "$SRC_DIR/OmagenBarWidget.qml" "$DEST_DIR/OmagenBarWidget.qml"
 rm -f "$DEST_DIR/BarWidget.qml" "$DEST_DIR/Widget.qml"
@@ -171,8 +177,12 @@ rm -rf "$DEST_DIR/qml/tests"
 # plugin manifests or their ownership boundaries.
 mkdir -p "$DEST_DIR/bar"
 cp "$SRC_DIR/bar/BarSizing.js" "$DEST_DIR/bar/BarSizing.js"
-cp "$SRC_DIR/bin/omagen" "$DEST_DIR/bin/omagen"
-chmod +x "$DEST_DIR/bin/omagen"
+(
+    temporary_binary="$(mktemp "$DEST_DIR/bin/.omagen.XXXXXXXX")"
+    trap 'rm -f -- "$temporary_binary"' EXIT
+    install -m 755 "$BACKEND_BIN_DIR/omagen" "$temporary_binary"
+    mv -fT -- "$temporary_binary" "$DEST_DIR/bin/omagen"
+)
 # Fail the install early if the bundled backend cannot answer the command used
 # by the Studio catalog. Without this check the UI can appear to load forever
 # after a partial or incompatible branch install.
@@ -180,7 +190,7 @@ echo "Checking bundled Look & Feel catalog..."
 "$DEST_DIR/bin/omagen" look-feel list >/dev/null
 # Replace executables atomically. The running shell can still have the old
 # helper mapped, and copying over that inode returns ETXTBSY (Text file busy).
-cp "$SRC_DIR/bin/omagen-studio" "$DEST_DIR/bin/.omagen-studio.new"
+cp "$BACKEND_BIN_DIR/omagen-studio" "$DEST_DIR/bin/.omagen-studio.new"
 mv -f "$DEST_DIR/bin/.omagen-studio.new" "$DEST_DIR/bin/omagen-studio"
 chmod +x "$DEST_DIR/bin/omagen-studio"
 cp "$SRC_DIR/bin/studio-theme-set" "$DEST_DIR/bin/.studio-theme-set.new"

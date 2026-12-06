@@ -51,13 +51,18 @@ launch, optional applications, and removal.
 To remove the packages later:
 
 ```sh
-omarchy plugin remove pretty.omagen --yes
-omarchy plugin remove pretty.omagen.bar --yes
+"${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins/pretty.omagen/uninstall.sh"
 ```
 
-Removing the plugins does not delete permanent themes created by you. If an
-Omagen session is active, use its recovery or restore path before removing
-state manually.
+The uninstaller recovers an active Omagen session, cleans temporary Omagen
+resources, then asks Omarchy to remove both plugin packages. If it cannot
+verify recovery, it stops and leaves the backend and session state available
+for another recovery attempt. It removes Omagen-owned settings, state, cache,
+and marked runtime integrations while preserving permanent themes, unrelated
+plugins, sibling settings, and unmarked hooks or commands. Omarchy remains the
+owner of plugin references in `shell.json`; Omagen does not edit that file
+directly. Do not run `omarchy plugin remove` first because it can remove the
+recovery backend before a session is restored.
 
 ## What is Omagen?
 
@@ -182,6 +187,7 @@ historical examples explicitly labeled **made with Omagen v1**.
 | [Demo materials](docs/product/demos/README.md) | Product walkthroughs and the capture plan for v2. |
 | [Asset catalog](docs/product/assets/README.md) | Screenshots, recordings, examples, and provenance notes. |
 | [Asset checklist](docs/product/ASSET-CHECKLIST.md) | Evidence still required before stable release. |
+| [v2.0.5 release notes](docs/product/release-notes/v2.0.5.md) | Omarchy 4.6 compatibility, upgrade steps, and recovery. |
 | [v2.0.0 release notes](docs/product/release-notes/v2.0.0.md) | Release scope, upgrade notes, limitations, and verification status. |
 
 For implementation contracts, contributor setup, compatibility evidence, and

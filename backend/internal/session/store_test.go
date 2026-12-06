@@ -85,6 +85,93 @@ func TestStoreSaveLoadDelete(t *testing.T) {
 	}
 }
 
+func TestStoreListOrphanCandidatesAcrossSessionRoots(t *testing.T) {
+	primary := testStore(t)
+	legacyRoot := filepath.Join(t.TempDir(), "legacy-sessions")
+	primary.legacyRoot = legacyRoot
+
+	current := testRecord("session-current")
+	current.CreatedAt = time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	if err := primary.Save(current); err != nil {
+		t.Fatal(err)
+	}
+	legacy := &Store{root: legacyRoot}
+	old := testRecord("session-legacy")
+	old.Workflow = "theme-edit"
+	old.ThemeEdit = &ThemeEdit{SourceID: "source", SourceName: "Source", SourcePath: "/themes/source", SourceKind: "user"}
+	old.CreatedAt = time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+	if err := legacy.Save(old); err != nil {
+		t.Fatal(err)
+	}
+
+	invalid := filepath.Join(primary.Root(), "unknown-directory")
+	if err := os.MkdirAll(invalid, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	invalidRecord := filepath.Join(invalid, "session.json")
+	if err := os.WriteFile(invalidRecord, []byte("preserve me"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	candidates, err := primary.ListOrphanCandidates()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(candidates) != 2 {
+		t.Fatalf("candidate count = %d, want 2: %#v", len(candidates), candidates)
+	}
+	if candidates[0].SessionID != "session-current" || candidates[1].SessionID != "session-legacy" {
+		t.Fatalf("candidate ordering/identity = %#v", candidates)
+	}
+	if candidates[0].Workflow != "generate" || candidates[0].ApplyPhase != "none" {
+		t.Fatalf("legacy empty workflow/apply defaults were not normalized: %#v", candidates[0])
+	}
+	if candidates[1].Workflow != "theme-edit" || candidates[1].ApplyPhase != "none" {
+		t.Fatalf("legacy candidate fields = %#v", candidates[1])
+	}
+	if data, err := os.ReadFile(invalidRecord); err != nil || string(data) != "preserve me" {
+		t.Fatalf("invalid directory changed: data=%q err=%v", data, err)
+	}
+	if _, _, err := primary.LoadActive(); err != nil {
+		t.Fatalf("candidate listing changed marker state: %v", err)
+	}
+}
+
+func TestStoreListOrphanCandidatesRejectsCorruptMarkerBeforeListing(t *testing.T) {
+	s := testStore(t)
+	record := testRecord("orphan")
+	if err := s.Save(record); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(s.ActivePath(), []byte("{corrupt"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	markerBefore, err := os.ReadFile(s.ActivePath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(s.SessionDir(record.SessionID), "session.json")
+	recordBefore, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ListOrphanCandidates(); !errors.Is(err, ErrActiveSessionCorrupt) {
+		t.Fatalf("ListOrphanCandidates() error = %v, want ErrActiveSessionCorrupt", err)
+	}
+	markerAfter, err := os.ReadFile(s.ActivePath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	recordAfter, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(markerAfter) != string(markerBefore) || string(recordAfter) != string(recordBefore) {
+		t.Fatal("candidate listing changed corrupt marker or session record")
+	}
+}
+
 func TestStoreRejectsInvalidAndMalformedRecords(t *testing.T) {
 	s := testStore(t)
 	for _, id := range []string{"", ".", "..", "../escape", "a/b"} {

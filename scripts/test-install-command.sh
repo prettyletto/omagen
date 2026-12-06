@@ -31,7 +31,9 @@ run_install() {
 
 run_install
 USER_THEME_SET="$XDG_BIN_HOME/omagen-theme-set"
+INSTALLED_UNINSTALLER="$XDG_CONFIG_HOME/omarchy/plugins/pretty.omagen/uninstall.sh"
 [[ -x "$USER_THEME_SET" ]] || { printf 'user dispatcher was not installed\n' >&2; exit 1; }
+[[ -x "$INSTALLED_UNINSTALLER" ]] || { printf 'installed uninstaller was not copied as an executable\n' >&2; exit 1; }
 [[ ! -e "$XDG_CONFIG_HOME/omarchy/plugins/pretty.omagen/qml/tests" ]] || {
   printf 'QML tests were copied into the production overlay package\n' >&2
   exit 1
@@ -101,9 +103,17 @@ cmp -s "$ROOT_DIR/bin/omagen-theme-set" "$USER_THEME_SET" || {
   exit 1
 }
 
-"$ROOT_DIR/uninstall.sh" >/dev/null
+"$INSTALLED_UNINSTALLER" >/dev/null
 [[ ! -e "$USER_THEME_SET" && ! -L "$USER_THEME_SET" ]] || {
   printf 'Omagen-owned user command was not removed\n' >&2
+  exit 1
+}
+[[ ! -e "$XDG_CONFIG_HOME/omarchy/plugins/pretty.omagen" ]] || {
+  printf 'installed uninstaller did not remove its overlay package\n' >&2
+  exit 1
+}
+[[ ! -e "$XDG_CONFIG_HOME/omarchy/plugins/pretty.omagen.bar" ]] || {
+  printf 'installed uninstaller did not remove the full-bar package\n' >&2
   exit 1
 }
 

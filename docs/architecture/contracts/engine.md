@@ -46,6 +46,18 @@ The lifecycle invariants are:
   restoration cannot be verified.
 - Cleanup may remove only provably Omagen-owned resources from inactive
   sessions. Active sessions and ordinary user themes are outside its authority.
+- When the active marker is missing but valid session records remain, status
+  exposes read-only orphan candidates, cleanup preserves their session-owned
+  resources, and `Begin` rejects a new session. Recovery requires an explicit
+  `session_id` and runs Demo close, prepared Apply resolution, baseline
+  restore/verification, preview cleanup, then session finalization under the
+  shared mutation lock. This path does not reconstruct the missing marker.
+- A corrupt active marker remains an integrity error before lifecycle
+  mutation; candidate discovery must not infer a replacement identity.
+- The installed uninstaller runs active recovery first, preserves primary and
+  legacy session-root data when the marker is absent, and refuses removal if
+  cleanup reports active/orphan state. It rechecks session state under the
+  shared mutation lock and holds the lock through final state deletion.
 
 ## Stable service boundaries
 
@@ -54,12 +66,12 @@ first Studio slices:
 
 | Service | Stable responsibility | Studio may request |
 | --- | --- | --- |
-| `session.Service` | Baseline, active-session state, restore, and recovery | `Begin`, `Status`, `Cancel`, `RecoverActive` |
+| `session.Service` | Baseline, active-session state, restore, and recovery | `Begin`, `Status`, `Cancel`, `RecoverActive`, explicit orphan recovery |
 | `generation.Service` | Generated directions and generation ownership | `Generate`, `Describe`, `Discard` |
 | `preview.Service` | Temporary theme aliases and live-preview bookkeeping | `Apply`, `CleanupSession` |
 | `demo.Service` | Owned workspace/windows and their cleanup | `Open`, `Close`, `CapturePreview` |
-| `apply.Service` | Permanent publish, commit, and pending-Apply recovery | `Apply`, `RecoverPending` |
-| `cleanup.Service` | Inactive owned-resource cleanup | `Run` |
+| `apply.Service` | Permanent publish, commit, and pending-Apply recovery | `Apply`, `RecoverPending`, explicit orphan Apply resolution |
+| `cleanup.Service` | Inactive owned-resource cleanup; fail-closed handling for missing markers | `Run` |
 
 The services receive their external boundary through small interfaces. The
 Omarchy adapter owns native theme/background operations; service code owns

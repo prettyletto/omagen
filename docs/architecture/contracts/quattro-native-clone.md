@@ -15,8 +15,22 @@ It is not part of the normal Omagen Bar host refactor surface.
 - Upstream commit: not recorded in the current dev checkout; record the
   exact Omarchy/Quattro revision before the next synchronization.
 - Import date: legacy code retained for current full-Bar compatibility.
-- Local modifications: URL-loaded workspace presentation and the minimum
-  compatibility adjustments required by Omagen's full-Bar entry point.
+- Local modifications: URL-loaded workspace presentation, the minimum
+  compatibility adjustments required by Omagen's full-Bar entry point, and
+  the local monitor-move guard described below. This is not a complete
+  synchronization of the clone with current upstream source.
+
+### Omarchy 4.6 monitor-move compatibility
+
+Omarchy PR [#17229](https://github.com/omacom/omarchy/pull/17229), merged as
+`796e169ab4deb64016ae73069c7d558b6007d710`, removed
+`qs.Ui.ScreenMoveRemap` after Hyprland 0.57 began following monitor moves
+without forced layer-surface remapping. Omagen removes the host-type reference
+from this clone and uses `bar/MonitorMoveGuard.qml` only when the bar root's
+single startup probe validly detects Hyprland below 0.57. On Hyprland 0.57 and
+newer, the guard stays disabled. A failed or invalid probe also leaves it
+disabled and logs a warning; because the probe runs once, retry requires a
+shell restart.
 
 ## Update procedure
 

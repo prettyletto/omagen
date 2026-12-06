@@ -11,6 +11,7 @@ import (
 
 	"github.com/prettyletto/omagen/backend/internal/apply"
 	"github.com/prettyletto/omagen/backend/internal/barprofile"
+	"github.com/prettyletto/omagen/backend/internal/demo"
 	"github.com/prettyletto/omagen/backend/internal/generation"
 	"github.com/prettyletto/omagen/backend/internal/lookfeel"
 	omagenruntime "github.com/prettyletto/omagen/backend/internal/runtime"
@@ -272,7 +273,7 @@ func TestRunPing(t *testing.T) {
 	if code := Run([]string{"ping"}, &out, &err); code != 0 {
 		t.Fatalf("code=%d err=%q", code, err.String())
 	}
-	if !strings.Contains(out.String(), `"ok":true`) || !strings.Contains(out.String(), `"version":"2.0.0"`) {
+	if !strings.Contains(out.String(), `"ok":true`) || !strings.Contains(out.String(), `"version":"`+BackendVersion+`"`) {
 		t.Fatalf("output=%q", out.String())
 	}
 }
@@ -369,6 +370,144 @@ func TestSessionHandlers(t *testing.T) {
 	}
 	if code := runGenerate([]string{"too-few"}, nil, &out, &stderr); code != 2 {
 		t.Fatalf("generate code=%d", code)
+	}
+}
+
+func TestSessionStatusExposesOrphansAndBeginRejectsThem(t *testing.T) {
+	testenv.Isolate(t)
+	store, err := session.NewStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := session.Record{
+		SessionID:          "orphan-session",
+		OriginalTheme:      "old",
+		OriginalBackground: session.BackgroundRef{Kind: "external", Path: "/tmp/bg.png"},
+		CreatedAt:          time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC),
+	}
+	if err := store.Save(record); err != nil {
+		t.Fatal(err)
+	}
+	service := session.NewService(store, cliOmarchy{})
+	var out, stderr bytes.Buffer
+	if code := runSessionWithDependencies([]string{"status"}, service, nil, nil, nil, nil, nil, &out, &stderr); code != 0 {
+		t.Fatalf("status code=%d stderr=%q", code, stderr.String())
+	}
+	var status map[string]any
+	if err := json.Unmarshal(out.Bytes(), &status); err != nil {
+		t.Fatal(err)
+	}
+	if status["active"] != false || status["recoverable"] != false || status["recovery_required"] != true {
+		t.Fatalf("status fields=%#v", status)
+	}
+	candidates, ok := status["orphan_candidates"].([]any)
+	if !ok || len(candidates) != 1 {
+		t.Fatalf("orphan candidates=%#v", status["orphan_candidates"])
+	}
+	candidate, ok := candidates[0].(map[string]any)
+	if !ok || candidate["session_id"] != record.SessionID || candidate["workflow"] != "generate" || candidate["apply_phase"] != "none" {
+		t.Fatalf("candidate=%#v", candidates[0])
+	}
+	if _, err := os.Stat(store.ActivePath()); !os.IsNotExist(err) {
+		t.Fatalf("status created active marker: %v", err)
+	}
+
+	out.Reset()
+	stderr.Reset()
+	if code := runSessionWithDependencies([]string{"begin"}, service, nil, nil, nil, nil, nil, &out, &stderr); code != 1 || !strings.Contains(stderr.String(), "recovery") {
+		t.Fatalf("begin code=%d stderr=%q", code, stderr.String())
+	}
+	if _, err := store.Load(record.SessionID); err != nil {
+		t.Fatalf("begin removed orphan record: %v", err)
+	}
+	if _, err := os.Stat(store.ActivePath()); !os.IsNotExist(err) {
+		t.Fatalf("rejected begin created active marker: %v", err)
+	}
+}
+
+func TestSessionRecoverRequiresExplicitOrphanIDAndKeepsUnselectedCandidates(t *testing.T) {
+	testenv.Isolate(t)
+	store, err := session.NewStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"orphan-first", "orphan-second"} {
+		record := session.Record{
+			SessionID:          id,
+			OriginalTheme:      "theme",
+			OriginalBackground: session.BackgroundRef{Kind: "external", Path: "/tmp/bg"},
+			CreatedAt:          time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC),
+		}
+		if err := store.Save(record); err != nil {
+			t.Fatal(err)
+		}
+	}
+	service := session.NewService(store, cliOmarchy{})
+	var out, stderr bytes.Buffer
+	if code := runSessionWithDependencies([]string{"recover"}, service, nil, nil, nil, nil, nil, &out, &stderr); code != 1 || !strings.Contains(stderr.String(), "explicit session ID") {
+		t.Fatalf("no-ID recover code=%d stderr=%q", code, stderr.String())
+	}
+	if _, err := store.Load("orphan-first"); err != nil {
+		t.Fatalf("no-ID recovery changed first candidate: %v", err)
+	}
+
+	out.Reset()
+	stderr.Reset()
+	if code := runSessionWithDependencies([]string{"recover", "unknown"}, service, nil, nil, nil, nil, nil, &out, &stderr); code != 1 || !strings.Contains(stderr.String(), "not an orphan recovery candidate") {
+		t.Fatalf("unknown-ID recover code=%d stderr=%q", code, stderr.String())
+	}
+
+	out.Reset()
+	stderr.Reset()
+	if code := runSessionWithDependencies([]string{"recover", "orphan-first"}, service, nil, nil, nil, nil, nil, &out, &stderr); code != 0 {
+		t.Fatalf("selected recover code=%d stderr=%q", code, stderr.String())
+	}
+	var result session.RecoverResult
+	if err := json.Unmarshal(out.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if !result.Recovered || result.SessionID != "orphan-first" {
+		t.Fatalf("selected recovery result=%#v", result)
+	}
+	if _, err := store.Load("orphan-first"); err == nil {
+		t.Fatal("selected orphan was not removed after success")
+	}
+	if _, err := store.Load("orphan-second"); err != nil {
+		t.Fatalf("unselected orphan changed: %v", err)
+	}
+}
+
+func TestSessionCancelRejectsOrphanBeforeDemoClose(t *testing.T) {
+	testenv.Isolate(t)
+	store, err := session.NewStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := session.Record{
+		SessionID:          "orphan-cancel",
+		OriginalTheme:      "theme",
+		OriginalBackground: session.BackgroundRef{Kind: "external", Path: "/tmp/bg"},
+		CreatedAt:          time.Now().UTC(),
+	}
+	if err := store.Save(record); err != nil {
+		t.Fatal(err)
+	}
+	demoStatePath := filepath.Join(store.SessionDir(record.SessionID), "demo-state.json")
+	if err := os.WriteFile(demoStatePath, []byte("preserve-demo-state"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	service := session.NewService(store, cliOmarchy{})
+	demoService := demo.NewService(store)
+	var out, stderr bytes.Buffer
+	if code := runSessionWithDependencies([]string{"cancel", record.SessionID}, service, nil, nil, nil, demoService, nil, &out, &stderr); code != 1 || !strings.Contains(stderr.String(), "use session recover") {
+		t.Fatalf("orphan cancel code=%d stderr=%q", code, stderr.String())
+	}
+	state, err := os.ReadFile(demoStatePath)
+	if err != nil || string(state) != "preserve-demo-state" {
+		t.Fatalf("Demo state changed before explicit recovery: data=%q err=%v", state, err)
+	}
+	if _, err := store.Load(record.SessionID); err != nil {
+		t.Fatalf("orphan record changed on rejected Cancel: %v", err)
 	}
 }
 

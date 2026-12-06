@@ -10,6 +10,8 @@ import Quickshell.Wayland
 import qs.Commons
 import qs.Ui
 import "bar/BarSizing.js" as BarSizing
+import "bar/MonitorMovePolicy.js" as MonitorMovePolicy
+import "qml/services" as Services
 
 // Shared Omagen bar runtime. Visual compositions live in bar/presets/*.qml;
  // this file owns the injected host contract, runtime readers, and shared
@@ -39,6 +41,9 @@ Item {
     }
     property var specDocument: ({})
     property bool barHidden: false
+    // Older Hyprland versions need a monitor-move remap pulse. Keep it
+    // disabled until the startup version probe confirms that it is needed.
+    property bool legacyMonitorRemapEnabled: false
     // Full replacement bars park their own surface for auto-hide. Quattro's
     // global bar-off marker remains reserved for the user's manual toggle.
     property bool autoHideHidden: false
@@ -1036,6 +1041,32 @@ Item {
         Component.onCompleted: reload()
     }
 
+    Process {
+        id: hyprlandVersionProbe
+        command: ["hyprctl", "version", "-j"]
+        running: true
+        stdout: Services.BoundedOutputParser { id: hyprlandVersionOutput; maxBytes: 16384 }
+        stderr: Services.BoundedOutputParser { id: hyprlandVersionError; maxBytes: 4096 }
+
+        onStarted: {
+            hyprlandVersionOutput.reset()
+            hyprlandVersionError.reset()
+        }
+
+        onExited: function(exitCode, exitStatus) {
+            const result = MonitorMovePolicy.evaluateProbe(
+                exitCode,
+                hyprlandVersionOutput.text,
+                hyprlandVersionOutput.truncated
+            )
+            root.legacyMonitorRemapEnabled = result.legacyRemapEnabled
+            if (result.warning !== "") {
+                const detail = hyprlandVersionError.text.trim()
+                console.warn("[OmagenBar] " + result.warning + (detail ? ": " + detail : ""))
+            }
+        }
+    }
+
     // Keep the replacement plugin's Default path native-owned. NativeBarClone
     // is a checked-in copy of Quattro's installed Bar.qml with one explicit
     // extension point for omarchy.workspaces; every other widget and surface
@@ -1051,6 +1082,7 @@ Item {
             workspaceOverrideEnabled: root.workspaceMode !== "native"
             workspaceSpecOverride: root.workspaceSpec
             clockStyle: root.clockStyle
+            legacyMonitorRemapEnabled: root.legacyMonitorRemapEnabled
         }
     }
 

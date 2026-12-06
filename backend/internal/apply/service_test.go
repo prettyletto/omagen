@@ -40,6 +40,45 @@ type fastPreviewApplier struct {
 	applyCalled bool
 }
 
+type orphanRecoveryApplier struct {
+	theme                string
+	background           session.BackgroundRef
+	inspectErr           error
+	restoreThemeErr      error
+	backgroundReadErr    error
+	restoreBackgroundErr error
+}
+
+type verifyingOrphanRecoveryApplier struct {
+	*orphanRecoveryApplier
+	verifyErr error
+}
+
+func (a *orphanRecoveryApplier) ApplyTheme(string, string) error { return nil }
+func (a *orphanRecoveryApplier) CurrentTheme() (string, error) {
+	return a.theme, a.inspectErr
+}
+func (a *orphanRecoveryApplier) RestoreThemeFast(theme, _ string) error {
+	if a.restoreThemeErr != nil {
+		return a.restoreThemeErr
+	}
+	a.theme = theme
+	return nil
+}
+func (a *orphanRecoveryApplier) CurrentBackground() (session.BackgroundRef, error) {
+	return a.background, a.backgroundReadErr
+}
+func (a *orphanRecoveryApplier) RestoreBackground(background session.BackgroundRef) error {
+	if a.restoreBackgroundErr != nil {
+		return a.restoreBackgroundErr
+	}
+	a.background = background
+	return nil
+}
+func (a *verifyingOrphanRecoveryApplier) VerifyNativeState(string) (string, error) {
+	return "", a.verifyErr
+}
+
 func (postSwitchErrorApplier) ApplyTheme(string, string) error {
 	return errors.New("post-switch failure")
 }
@@ -129,6 +168,310 @@ func TestApplyFinalizesMatchingLivePreviewWithoutRetinting(t *testing.T) {
 	if _, exists, err := store.LoadActive(); err != nil || exists {
 		t.Fatalf("active session remains after fast finalize: exists=%t err=%v", exists, err)
 	}
+}
+
+func TestRecoverPendingOrphanCommitsPreparedTransactionWithoutDeletingSession(t *testing.T) {
+	applier := &orphanRecoveryApplier{theme: "applied-theme", background: session.BackgroundRef{Kind: "external", Path: "/tmp/current.png"}}
+	service, store, sessionID := setupApplyTest(t, applier)
+	if err := store.ClearActive(sessionID); err != nil {
+		t.Fatal(err)
+	}
+	record, err := store.Load(sessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	setPreparedApply(&record)
+	if err := store.Save(record); err != nil {
+		t.Fatal(err)
+	}
+	service.themesRoot = filepath.Join(t.TempDir(), "themes")
+	destination := filepath.Join(service.themesRoot, record.AppliedTheme)
+	if err := os.MkdirAll(destination, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ownerMarker := filepath.Join(destination, ".omagen-owner")
+	if err := os.WriteFile(ownerMarker, []byte(sessionID+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	backup := filepath.Join(store.SessionDir(sessionID), record.AppliedBackup, "colors.toml")
+	if err := os.MkdirAll(filepath.Dir(backup), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(backup, []byte("replacement backup"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	handled, err := service.RecoverPendingOrphan(sessionID)
+	if err != nil || !handled {
+		t.Fatalf("RecoverPendingOrphanLocked() = %t, %v", handled, err)
+	}
+	got, err := store.Load(sessionID)
+	if err != nil {
+		t.Fatalf("orphan session was deleted during Apply recovery: %v", err)
+	}
+	if got.ApplyPhase != session.ApplyPhaseCommitted {
+		t.Fatalf("apply phase = %q, want committed", got.ApplyPhase)
+	}
+	if _, err := os.Lstat(ownerMarker); !os.IsNotExist(err) {
+		t.Fatalf("verified owner marker remains: %v", err)
+	}
+	if data, err := os.ReadFile(backup); err != nil || string(data) != "replacement backup" {
+		t.Fatalf("backup was removed before session recovery: data=%q err=%v", data, err)
+	}
+	if _, exists, err := store.LoadActive(); err != nil || exists {
+		t.Fatalf("orphan recovery created an active marker: exists=%t err=%v", exists, err)
+	}
+}
+
+func TestRecoverPendingOrphanRollsBackPreparedTransactionAndKeepsSession(t *testing.T) {
+	applier := &orphanRecoveryApplier{theme: "old", background: session.BackgroundRef{Kind: "external", Path: "/tmp/current.png"}}
+	service, store, sessionID := setupApplyTest(t, applier)
+	if err := store.ClearActive(sessionID); err != nil {
+		t.Fatal(err)
+	}
+	record, err := store.Load(sessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	setPreparedApply(&record)
+	if err := store.Save(record); err != nil {
+		t.Fatal(err)
+	}
+	service.themesRoot = filepath.Join(t.TempDir(), "themes")
+	destination := filepath.Join(service.themesRoot, record.AppliedTheme)
+	if err := os.MkdirAll(destination, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(destination, ".omagen-owner"), []byte(sessionID+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(destination, "staged.txt"), []byte("abandoned"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	backup := filepath.Join(store.SessionDir(sessionID), record.AppliedBackup, "colors.toml")
+	if err := os.MkdirAll(filepath.Dir(backup), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(backup, []byte("replacement backup"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	handled, err := service.RecoverPendingOrphan(sessionID)
+	if err != nil || !handled {
+		t.Fatalf("RecoverPendingOrphanLocked() = %t, %v", handled, err)
+	}
+	got, err := store.Load(sessionID)
+	if err != nil {
+		t.Fatalf("orphan session was deleted during Apply recovery: %v", err)
+	}
+	if got.ApplyPhase != session.ApplyPhaseNone || got.AppliedTheme != "" || got.AppliedBackup != "" {
+		t.Fatalf("resolved Apply metadata remains: %#v", got)
+	}
+	data, err := os.ReadFile(filepath.Join(destination, "colors.toml"))
+	if err != nil || string(data) != "replacement backup" {
+		t.Fatalf("replacement backup was not restored: data=%q err=%v", data, err)
+	}
+	if _, err := os.Stat(backup); !os.IsNotExist(err) {
+		t.Fatalf("restored backup remains in session dir: %v", err)
+	}
+}
+
+func TestRecoverPendingOrphanFailuresRetainTransactionEvidence(t *testing.T) {
+	t.Run("inspection failure keeps owner marker and backup", func(t *testing.T) {
+		applier := &orphanRecoveryApplier{theme: "unknown", inspectErr: errors.New("theme inspection failed")}
+		service, store, sessionID := setupApplyTest(t, applier)
+		if err := store.ClearActive(sessionID); err != nil {
+			t.Fatal(err)
+		}
+		record, err := store.Load(sessionID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		setPreparedApply(&record)
+		if err := store.Save(record); err != nil {
+			t.Fatal(err)
+		}
+		service.themesRoot = filepath.Join(t.TempDir(), "themes")
+		destination := filepath.Join(service.themesRoot, record.AppliedTheme)
+		if err := os.MkdirAll(destination, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		marker := filepath.Join(destination, ".omagen-owner")
+		if err := os.WriteFile(marker, []byte(sessionID+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		backup := filepath.Join(store.SessionDir(sessionID), record.AppliedBackup, "colors.toml")
+		if err := os.MkdirAll(filepath.Dir(backup), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(backup, []byte("backup"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := service.RecoverPendingOrphan(sessionID); err == nil {
+			t.Fatal("RecoverPendingOrphan() succeeded, want failure")
+		}
+		if _, err := store.Load(sessionID); err != nil {
+			t.Fatalf("session record was removed after Apply failure: %v", err)
+		}
+		if _, err := os.Stat(marker); err != nil {
+			t.Fatalf("owner marker was removed before Apply verification: %v", err)
+		}
+		if _, err := os.Stat(backup); err != nil {
+			t.Fatalf("replacement backup was removed before Apply verification: %v", err)
+		}
+	})
+
+	t.Run("commit verification failure keeps owner marker and backup", func(t *testing.T) {
+		base := &orphanRecoveryApplier{theme: "applied-theme"}
+		applier := &verifyingOrphanRecoveryApplier{orphanRecoveryApplier: base, verifyErr: errors.New("native verification failed")}
+		service, store, sessionID := setupApplyTest(t, applier)
+		if err := store.ClearActive(sessionID); err != nil {
+			t.Fatal(err)
+		}
+		record, err := store.Load(sessionID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		setPreparedApply(&record)
+		if err := store.Save(record); err != nil {
+			t.Fatal(err)
+		}
+		service.themesRoot = filepath.Join(t.TempDir(), "themes")
+		destination := filepath.Join(service.themesRoot, record.AppliedTheme)
+		if err := os.MkdirAll(destination, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		marker := filepath.Join(destination, ".omagen-owner")
+		if err := os.WriteFile(marker, []byte(sessionID+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		backup := filepath.Join(store.SessionDir(sessionID), record.AppliedBackup, "colors.toml")
+		if err := os.MkdirAll(filepath.Dir(backup), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(backup, []byte("backup"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := service.RecoverPendingOrphan(sessionID); err == nil {
+			t.Fatal("RecoverPendingOrphan() succeeded, want commit verification failure")
+		}
+		got, err := store.Load(sessionID)
+		if err != nil || got.ApplyPhase != session.ApplyPhasePrepared {
+			t.Fatalf("prepared Apply record changed after verification failure: record=%#v err=%v", got, err)
+		}
+		if _, err := os.Stat(marker); err != nil {
+			t.Fatalf("owner marker removed before verification: %v", err)
+		}
+		if _, err := os.Stat(backup); err != nil {
+			t.Fatalf("backup removed before verification: %v", err)
+		}
+	})
+
+	t.Run("unowned target is never replaced", func(t *testing.T) {
+		applier := &orphanRecoveryApplier{theme: "applied-theme"}
+		service, store, sessionID := setupApplyTest(t, applier)
+		if err := store.ClearActive(sessionID); err != nil {
+			t.Fatal(err)
+		}
+		record, err := store.Load(sessionID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		setPreparedApply(&record)
+		if err := store.Save(record); err != nil {
+			t.Fatal(err)
+		}
+		service.themesRoot = filepath.Join(t.TempDir(), "themes")
+		destination := filepath.Join(service.themesRoot, record.AppliedTheme)
+		if err := os.MkdirAll(destination, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(destination, "user.txt"), []byte("user data"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		marker := filepath.Join(destination, ".omagen-owner")
+		if err := os.WriteFile(marker, []byte("another-session\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		backup := filepath.Join(store.SessionDir(sessionID), record.AppliedBackup, "colors.toml")
+		if err := os.MkdirAll(filepath.Dir(backup), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(backup, []byte("backup"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := service.RecoverPendingOrphan(sessionID); err == nil {
+			t.Fatal("RecoverPendingOrphan() succeeded, want ownership failure")
+		}
+		userData, err := os.ReadFile(filepath.Join(destination, "user.txt"))
+		if err != nil || string(userData) != "user data" {
+			t.Fatalf("unowned target changed: data=%q err=%v", userData, err)
+		}
+		ownerData, err := os.ReadFile(marker)
+		if err != nil || string(ownerData) != "another-session\n" {
+			t.Fatalf("foreign owner marker changed: data=%q err=%v", ownerData, err)
+		}
+		if _, err := os.Stat(backup); err != nil {
+			t.Fatalf("backup was removed after ownership failure: %v", err)
+		}
+		if _, err := store.Load(sessionID); err != nil {
+			t.Fatalf("session record removed after ownership failure: %v", err)
+		}
+	})
+}
+
+func TestRecoverPendingOrphanRemovesOnlyExactOwnedApplyTemporaryDirectories(t *testing.T) {
+	applier := &orphanRecoveryApplier{theme: "old"}
+	service, store, sessionID := setupApplyTest(t, applier)
+	if err := store.ClearActive(sessionID); err != nil {
+		t.Fatal(err)
+	}
+	service.themesRoot = filepath.Join(t.TempDir(), "themes")
+	owned := filepath.Join(service.themesRoot, ".omagen-apply-owned.tmp")
+	foreign := filepath.Join(service.themesRoot, ".omagen-apply-foreign.tmp")
+	unmarked := filepath.Join(service.themesRoot, ".omagen-apply-unmarked.tmp")
+	for _, path := range []string{owned, foreign, unmarked} {
+		if err := os.MkdirAll(path, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(path, "payload"), []byte(path), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(owned, ".omagen-owner"), []byte(sessionID+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(foreign, ".omagen-owner"), []byte("another-session\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	handled, err := service.RecoverPendingOrphan(sessionID)
+	if err != nil || !handled {
+		t.Fatalf("RecoverPendingOrphan() = %t, %v", handled, err)
+	}
+	if _, err := os.Stat(owned); !os.IsNotExist(err) {
+		t.Fatalf("exact-owned temporary directory remains: %v", err)
+	}
+	for _, path := range []string{foreign, unmarked} {
+		if _, err := os.Stat(filepath.Join(path, "payload")); err != nil {
+			t.Fatalf("unowned temporary data %s changed: %v", path, err)
+		}
+	}
+	if _, err := store.Load(sessionID); err != nil {
+		t.Fatalf("Apply recovery deleted session record: %v", err)
+	}
+}
+
+func setPreparedApply(record *session.Record) {
+	record.ApplyPhase = session.ApplyPhasePrepared
+	record.AppliedTheme = "applied-theme"
+	record.AppliedGeneration = "generation-1"
+	record.AppliedVariant = "source"
+	record.AppliedDisplayName = "Applied Theme"
+	record.AppliedBackup = "replacement-backup"
 }
 
 func TestApplyFinalizesMaterializedStyledPreviewWithoutLosingCandidate(t *testing.T) {
