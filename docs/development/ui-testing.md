@@ -39,6 +39,51 @@ Use zsh for commands and retain the exact session ID returned by `start`.
    requires a disposable destination within the private home. Record each
    unavailable step and stop the exact private session in all cleanup paths.
 
+## Reproducible release run entry point
+
+Use `scripts/private-desktop-release-run.zsh --candidate <full-40-character-sha>`
+to create a private desktop and an evidence directory. The command exports the
+selected Git commit, checks the two manifest IDs and entry points, stages the
+products beneath that session's private Omarchy plugin directory, copies only
+repository-owned fixtures, and writes a structured `report.json`. Pass
+`--source-repo <local-checkout>` when the exact candidate commit is stored in
+a different disposable checkout. There is no branch-name or nearby-commit
+fallback. Use `--artifacts <empty-directory>` to choose a durable evidence
+location. The run stops the exact `agent-desktop` session on normal exit, error, or handled signal;
+logs and report artifacts remain in the evidence directory. The current runner
+does not impose per-case timeouts because it does not yet execute lifecycle
+cases. The command exits with status 3 when the report has incomplete or
+blocked required evidence; inspect `report.json` for the exact reasons.
+
+The report deliberately marks Omagen input, native document-portal URI return,
+and lifecycle scenarios incomplete or blocked unless their observable native
+readiness checks pass. A private compositor by itself is not proof that Omarchy
+loaded the staged plugin. Require the private `shell listPlugins` record with
+`pretty.omagen.bar.active == true`, corroborated by private layers and the
+absence of the native fallback. The shared `omarchy-bar` layer name is not
+identity evidence. Control input and Omagen input are separate checks; pointer
+movement does not count as a click. A chooser simulation or direct path does
+not count as a portal URI round-trip.
+
+The private runner records `NoNewPrivs` when available. Do not change this
+policy to make privilege escalation work; privilege-requiring operations may
+be blocked by the runner policy. If document portal FUSE is unavailable, use a
+separate isolated VM/runner with working FUSE for native chooser evidence. The currently
+available Hyprland 0.57.2 runtime cannot satisfy the pre-0.57 matrix cell; that
+cell stays `INCOMPLETE` until tested in its own provisioned private runtime.
+See `scripts/private-desktop/matrix.json` for the required cells and flows.
+
+The keyboard readiness probe focuses a dedicated Foot client, sends a unique
+marker through the private Wayland socket, and checks the exact line read
+from stdin. It then asks the verified private shell PID to summon Omagen.
+The probe records the setup layer before sending delayed Escape and checks
+that the same layer disappears. This establishes Escape delivery, with no
+claim about Tab navigation, pointer clicks, or choosing an image.
+
+This entry point currently runs startup and the keyboard probes. The pointer,
+chooser, and lifecycle cases are listed in the report so missing evidence is
+visible. Native executions of those cases still need to be added.
+
 The private runtime provides isolation for trusted development fixtures; it is
 not a security sandbox for untrusted code. Its private environment and service
 configuration must be checked for each run.

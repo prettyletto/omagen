@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "supported_runtime": {"omarchy": "4.6", "hyprland_minimum": "0.57.0"},
+  "cells": [
+    {"id": "omarchy-4.6-hyprland-0.57-plus", "required": true, "minimum_hyprland": "0.57.0"},
+    {"id": "omarchy-4.6-hyprland-pre-0.57", "required": true, "maximum_hyprland_exclusive": "0.57.0", "provisioning": "separate private VM or runner"}
+  ],
+  "required_cases": [
+    "setup", "preview-visible-restore", "disposable-apply", "demo-cleanup",
+    "interrupted-recovery", "install-upgrade-uninstall-rollback"
+  ]
+}
