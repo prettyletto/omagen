@@ -34,6 +34,11 @@ jobs:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
 
+      - name: Install zsh for shell runner checks
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes zsh
+
       - name: Prepare headless compatibility shims
         run: |
           compat_bin="$RUNNER_TEMP/omagen-ci-bin"
